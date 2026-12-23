@@ -1,7 +1,7 @@
 {
   "name": "git-grove",
   "productName": "Git Grove",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A read-only Git graph beside your AI coding agent.",
   "license": "MIT",
   "author": "MUWINGWANG",
@@ -14,7 +14,9 @@
     "web": "node server.js",
     "test": "node --test \"test/*.test.js\"",
     "package": "node scripts/bundle-plugin.js",
-    "check": "node scripts/check-live.js && node scripts/check-rail.js && node scripts/check-hover.js && node scripts/check-sticky.js && node scripts/check-dock.js",
+    "check": "node scripts/check-live.js && node scripts/check-rail.js && node scripts/check-hover.js && node scripts/check-sticky.js && node scripts/check-dock.js && node scripts/check-follow.js",
+    "package:bridge": "node scripts/build-bridge.js",
+    "bench": "node scripts/bench.js",
     "poster": "node scripts/poster.js",
     "package:mac": "node scripts/build-git.js && node scripts/build-macos.js"
   },

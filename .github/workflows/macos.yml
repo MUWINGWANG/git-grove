@@ -32,7 +32,9 @@ jobs:
       - name: Build, unpack, and verify the app and disk image
         run: |
           npm run package:mac
+          npm run package:bridge
           cd dist
+          shasum -a 256 Git-Grove-Editor.vsix git-grove-agent.cjs >> SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
           cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Upload tested app, disk image and Git source
@@ -43,6 +45,8 @@ jobs:
             dist/Git-Grove-macOS-arm64.dmg
             dist/Git-Grove-macOS-arm64.zip
             dist/git-*.tar.xz
+            dist/Git-Grove-Editor.vsix
+            dist/git-grove-agent.cjs
             dist/SHA256SUMS.txt
           compression-level: 0
           if-no-files-found: error
@@ -145,4 +149,4 @@ jobs:
           gh release create "$tag" --draft --target "$GITHUB_SHA" \
             --title "Git Grove $version" --notes-file "$notes" \
             dist/Git-Grove-macOS-arm64.{dmg,zip} dist/Git-Grove-Windows-x64.exe dist/Git-Grove-Linux-amd64.deb \
-            dist/SHA256SUMS.txt dist/git-*.tar.xz
+            dist/Git-Grove-Editor.vsix dist/git-grove-agent.cjs dist/SHA256SUMS.txt dist/git-*.tar.xz
