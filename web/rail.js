@@ -1,6 +1,7 @@
 'use strict'
 ;(()=>{
- const native=window.webkit?.messageHandlers?.gitGrove
+ const desktop=window.groveRail
+ const native=desktop||window.webkit?.messageHandlers?.gitGrove
  const isPanel=location.pathname==='/rail'||new URLSearchParams(location.search).has('rail')
  if(!isPanel)return
  const root=document.documentElement
@@ -56,7 +57,7 @@
      enterTimer=setTimeout(()=>{
        enterTimer=undefined
        if(hovered&&!overGrip&&!dragging&&!window.groveHidden)change('list')
-     },65)
+     },0)
    }
  }
  function endHover(){
@@ -65,7 +66,7 @@
    if(dragging||free()||pinned||stage()!=='list'||main.classList.contains('inspect')||document.querySelector('dialog[open]'))return
    leaveTimer=setTimeout(()=>{
      if(!pinned&&!main.classList.contains('inspect')&&!document.querySelector('dialog[open]')&&!$('commitPreview').matches(':focus-within')&&!$('timeline').matches(':focus-visible'))fold()
-   },450)
+   },300)
  }
  const handle='<svg class="grip" aria-hidden="true" viewBox="0 0 14 20" width="14" height="20" fill="currentColor">'+[4,10,16].map(y=>'<circle cx="4" cy="'+y+'" r="1.35"/><circle cx="10" cy="'+y+'" r="1.35"/>').join('')+'</svg>'
  const brand='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke-linecap="round" stroke-width="2"><path stroke="currentColor" d="M7 5v14m0-5c0-4 10-1 10-8"/><circle fill="currentColor" cx="7" cy="5" r="2.6"/><circle cx="7" cy="18" fill="currentColor" r="2.6"/><circle cx="17" cy="6" fill="var(--g2)" r="3"/></svg>'
@@ -276,5 +277,42 @@
  const pref=!native&&read('dock')
  if(pref==='free')webX=Number(read('dockX'))||0
  window.railDock(Object.hasOwn(options,pref)?pref:'auto')
+ // Keep capture on the original grip until release. The native process shows
+ // a click-through outline and moves the actual window only after the drop.
+ if(desktop){
+   let down
+   const send=(phase,e)=>desktop.postMessage({drag:phase,x:e.screenX,y:e.screenY})
+   grip.onpointerdown=e=>{
+     if(e.button!==0||!e.isPrimary)return
+     moved=false
+     down={id:e.pointerId,x:e.screenX,y:e.screenY}
+     grip.setPointerCapture(e.pointerId)
+     window.railDrag(true)
+     send('start',e)
+   }
+   grip.onpointermove=e=>{
+     if(down?.id!==e.pointerId)return
+     if(!moved&&Math.hypot(e.screenX-down.x,e.screenY-down.y)<4)return
+     moved=true
+     send('move',e)
+   }
+   const finish=(e,cancel)=>{
+     if(down?.id!==e.pointerId)return
+     if(Math.hypot(e.screenX-down.x,e.screenY-down.y)>=4)moved=true
+     down=null
+     send(cancel||!moved?'cancel':'drop',e)
+     window.railDrag(false)
+   }
+   grip.onpointerup=e=>finish(e,false)
+   grip.onpointercancel=grip.onlostpointercapture=e=>finish(e,true)
+   desktop.listen(state=>{
+     if(state.error){toast(state.error);return}
+     if(state.openProject){if(!$('choices').open)openChoices('projects');return}
+     if(state.active===false){window.railActive(false);return}
+     window.railDock(state.dock,state.side)
+     window.railPreviewSide(state.edge,state.extra)
+     if(window.groveHidden)window.railActive(true)
+   })
+ }
  data()
 })()

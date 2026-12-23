@@ -1,7 +1,7 @@
 {
   "name": "git-grove",
   "productName": "Git Grove",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Inspect local commits, branches and file changes next to your coding agent.",
   "homepage": "https://github.com/MUWINGWANG/git-grove",
   "private": true,
@@ -12,7 +12,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "prepackage": "node prepare.js",
+    "prepackage": "node prepare.js && node host/build.js",
     "package": "electron-builder --config builder.cjs --x64 --publish never",
     "smoke": "node smoke.js"
   },

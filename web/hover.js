@@ -35,7 +35,7 @@ function installPreview(native){
    const stats=[c.count+' file'+(c.count===1?'':'s')+' changed']
    if(c.add)stats.push('<span class="add">'+c.add+' insertion'+(c.add===1?'':'s')+'(+)</span>')
    if(c.del)stats.push('<span class="del">'+c.del+' deletion'+(c.del===1?'':'s')+'(-)</span>')
-   const link=c.githubUrl?'<a href="'+esc(c.githubUrl)+'" rel="noopener noreferrer"'+(native?'':' target="_blank"')+'>'+github+labelFor('在 GitHub 上打开','Open on GitHub')+'</a>':''
+   const link=c.githubUrl?'<a href="'+esc(c.githubUrl)+'" rel="noopener noreferrer"'+(native&&!window.groveRail?'':' target="_blank"')+'>'+github+labelFor('在 GitHub 上打开','Open on GitHub')+'</a>':''
    return '<div class="preview-scroll"><section><div class="preview-by">'+icon('user')+'<b>'+esc(c.author)+'</b>, '+icon('history')+
      '<time datetime="'+new Date(c.time*1000).toISOString()+'">'+ago(c.time)+' ('+fullDate.format(c.time*1000)+')</time></div>'+
      '<div dir="auto">'+esc(c.subject||labelFor('无标题','Untitled'))+'</div>'+(c.body?'<div class="preview-body" dir="auto">'+esc(c.body)+'</div>':'')+authors+'</section>'+
@@ -235,7 +235,7 @@ function installPreview(native){
        // Reuse a pending read when the pointer returns. If Git is slow,
        // retain just the latest hovered row instead of building a backlog.
        if(inFlight.size>=2){queued=load;return}
-       reply=api('details',{id:c.id}).finally(()=>{
+       reply=api('details',{id:c.id,preview:true}).finally(()=>{
          inFlight.delete(key)
          const next=queued
          queued=null
@@ -254,14 +254,14 @@ function installPreview(native){
      reposition()
      if(ticket.focusAction)card.querySelector('button')?.focus()
    }
-   pending=setTimeout(load,keyboard?0:70)
+   pending=setTimeout(load,keyboard?0:24)
  }
  function leave(){
    clearTimeout(leaving)
    if(!state)return
    leaving=setTimeout(()=>{
      if(!card.matches(':hover,:focus-within')&&!(state?.keyboard&&document.activeElement===timeline))close()
-   },220)
+   },165)
  }
  function pointer(y){
    pointerY=y

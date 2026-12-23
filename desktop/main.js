@@ -1,5 +1,5 @@
 'use strict'
-const {app, BrowserWindow, dialog, Menu, shell} = require('electron')
+const {app, BrowserWindow, dialog, Menu, shell, screen} = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -13,8 +13,11 @@ if (testing) {
   app.setPath('sessionData', temporary)
 }
 app.enableSandbox()
+// XWayland permits positioning relative to other X11 clients. Do not
+// force the backend on desktops without an X server.
+if(process.platform==='linux' && process.env.DISPLAY)app.commandLine.appendSwitch('ozone-platform','x11')
 
-let win
+let win,panel,fixture
 let chinese = false
 const t = (english, zh) => chinese ? zh : english
 const githubCommit = /^https:\/\/github\.com\/[a-z\d-]+\/[a-z\d_.-]+\/commit\/(?:[a-f\d]{40}|[a-f\d]{64})$/i
@@ -39,36 +42,32 @@ function secureWindow(contents, origin) {
   })
 }
 
-async function availableGit() {
-  try {
-    const version = await git(app.getPath('userData'), ['--version'])
-    if (process.platform === 'linux' && GIT !== path.join(process.resourcesPath, 'git', 'bin', 'git')) {
-      throw new Error('Bundled Linux Git is missing')
-    }
-    if (!version.startsWith('git version ')) throw new Error('Invalid Git version')
-    return true
-  } catch (error) {
-    if (testing || process.platform !== 'win32') throw error
-    const result = await dialog.showMessageBox({
-      type:'info', title:'Git Grove',
-      message:t('Install Git for Windows to continue', '请先安装 Git for Windows'),
-      detail:t('Install Git 2.45 or later in its default folder and reopen Git Grove.',
-        '请将 Git 2.45 或更新版本安装到默认目录后重新打开 Git Grove。'),
-      buttons:[t('Open Git website', '打开 Git 官网'), t('Quit', '退出')], cancelId:1
-    })
-    if (result.response === 0) await shell.openExternal('https://git-scm.com/downloads/win')
-    return false
-  }
+async function verifyGit() {
+  const relative = process.platform==='win32' ? 'mingw64/bin/git.exe' : 'bin/git'
+  if(GIT!==path.join(process.resourcesPath,'git',relative))throw Error('Missing bundled Git')
+  const version=await git(app.getPath('userData'),['--version'])
+  if(!version.startsWith('git version '))throw Error('Invalid bundled Git')
 }
 
 async function run() {
   chinese = /^zh\b/i.test(app.getPreferredSystemLanguages()[0] || app.getLocale())
-  if (!await availableGit()) return app.quit()
+  await verifyGit()
+  if(testing){
+    const {x,y,width,height}=screen.getPrimaryDisplay().workArea
+    const w=Math.max(318,Math.min(440,width-492))
+    fixture=new BrowserWindow({title:'Git Grove Test Agent',show:true,frame:false,
+      width:w,height:Math.min(650,height-72),x:x+Math.round((width-w)/2),y:y+24,
+      webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
+    fixture.setTitle('Git Grove Test Agent')
+  }
   Menu.setApplicationMenu(null)
   win = new BrowserWindow({
     title:'Git Grove', icon:path.join(__dirname, 'core/web/icon.png'),
-    width:1100, height:760, minWidth:440, minHeight:420, show:false,
+    width:38,height:520,show:false,frame:false,transparent:true,backgroundColor:'#00000000',
+    hasShadow:false,alwaysOnTop:true,skipTaskbar:true,maximizable:false,fullscreenable:false,
+    resizable:true,autoHideMenuBar:true,roundedCorners:false,
     webPreferences:{
+      preload:path.join(__dirname,'preload.js'),
       sandbox:true, nodeIntegration:false, contextIsolation:true,
       webviewTag:false, webSecurity:true, devTools:false,
       backgroundThrottling:!testing, spellcheck:false
@@ -86,18 +85,22 @@ async function run() {
     }
   })
   const target = new URL(await start(0))
+  target.pathname='/rail'
   target.searchParams.set('lang', chinese ? 'zh-CN' : 'en')
   secureWindow(win.webContents, target.origin)
+  panel=require('./panel').attach(win,testing,t)
   await win.loadURL(target.href)
   if (testing) {
-    await require('./self-test')(win.webContents, sample, GIT)
+    await require('./self-test')(win, sample, GIT, panel, fixture)
+    panel.shutdown()
+    fixture.destroy()
     win.destroy()
     return app.quit()
   }
-  win.show()
 }
 
 app.on('before-quit', () => {
+  panel?.shutdown()
   server.close()
   server.closeAllConnections()
 })
@@ -112,13 +115,13 @@ else {
   app.on('second-instance', () => {
     if (!win || win.isDestroyed()) return
     if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
+    panel?.show()
   })
   app.whenReady().then(run).catch(error => {
     if (testing) console.error(error)
     else dialog.showErrorBox('Git Grove', t('Unable to start Git Grove. Check the installation and try again.',
       '无法启动 Git Grove。请检查安装是否完整后重试。'))
+    panel?.shutdown()
     server.close()
     server.closeAllConnections()
     app.exit(1)

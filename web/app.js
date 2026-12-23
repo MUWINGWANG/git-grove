@@ -317,7 +317,7 @@ function chooseProject(id){
 }
 async function initialize(){
  try{
-  const requested=new URLSearchParams(location.search).get('repo')
+  const requested=new URLSearchParams(location.search).get('repo')||read('repo')
   if(requested){
     const result=await api('project',{repo:requested}).catch(()=>null)
     if(ui.repo)return

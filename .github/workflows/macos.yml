@@ -48,7 +48,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  standalone:
+  rail:
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +74,17 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential zlib1g-dev libssl-dev xauth xvfb libgtk-3-0t64 libnss3 libasound2t64
+          sudo apt-get install -y --no-install-recommends build-essential zlib1g-dev libssl-dev libx11-dev xauth xvfb libgtk-3-0t64 libnss3 libasound2t64
+      - name: Prepare the Windows compiler
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          install: make tar xz curl diffutils mingw-w64-ucrt-x86_64-gcc
+      - name: Build the bundled Windows Git
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash desktop/build-win-git.sh
       - name: Install the locked desktop toolchain
         run: npm ci --prefix desktop --no-fund --no-audit
       - name: Build the installer
@@ -86,7 +96,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends ./desktop/dist/Git-Grove-Linux-amd64.deb
-          xvfb-run -a npm --prefix desktop run smoke
+          xvfb-run -a -s "-screen 0 1720x980x24" npm --prefix desktop run smoke
       - name: Record the tested installer hash
         shell: bash
         working-directory: desktop/dist
@@ -105,7 +115,7 @@ jobs:
 
   draft:
     if: inputs.draft_release && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: [desktop, standalone]
+    needs: [desktop, rail]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:

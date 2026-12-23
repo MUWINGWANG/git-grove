@@ -494,6 +494,8 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var panel:Panel!
     var web:Surface!
     var timer:Timer?
+    private var lastWindowCheck:TimeInterval=0
+    private var movingHost=false
     var mode="line", ready=false, hovering=false, visible=false
     var retry=0
     var preview:(top:CGFloat,height:CGFloat)?
@@ -564,16 +566,26 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         web.layer?.cornerCurve = .continuous
         panel.contentView=web
         web.load(URLRequest(url:url))
-        timer=Timer.scheduledTimer(withTimeInterval:0.36,repeats:true){[weak self] _ in guard let self=self else{return}
+        timer=Timer.scheduledTimer(withTimeInterval:0.04,repeats:true){[weak self] _ in guard let self=self else{return}
             if self.panel.holding && NSEvent.pressedMouseButtons & 1 == 0 {
                 // Give a queued mouse-up one turn to finish the drop.
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in
                     if NSEvent.pressedMouseButtons & 1 == 0 {self?.panel.cancelGrip()}
                 }
             }
-            self.track()
+            // Follow moves while the user is dragging, but do not enumerate
+            // every window on every tick when the desktop is stationary.
+            let moving=NSEvent.pressedMouseButtons & 1 != 0
+            let now=ProcessInfo.processInfo.systemUptime
+            if moving || self.movingHost || now-self.lastWindowCheck>=0.24 {
+                self.lastWindowCheck=now
+                self.track()
+            } else if self.visible && !self.hovering {
+                self.updatePointer()
+            }
+            self.movingHost=moving
         }
-        timer?.tolerance=0.05
+        timer?.tolerance=0.005
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(onFocus),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         if check {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5){self.diagnose()}
@@ -923,13 +935,15 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             timer.invalidate()
             pointerTimer=nil
         }
+        var updates=""
         if hovering != now {
             hovering=now
-            js(now ? "window.railEnter?.()":"window.railExit?.()")
+            updates=now ? "window.railEnter?.();":"window.railExit?.();"
         }
         if let value=pointer.sample(at:location,in:rail,mode:mode) {
-            js("window.railPointer?.(\(value))")
+            updates += "window.railPointer?.(\(value))"
         }
+        if !updates.isEmpty {js(updates)}
     }
     func place(_ space:Space){
         rail=space.rail(mode)

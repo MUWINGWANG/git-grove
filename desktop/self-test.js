@@ -7,7 +7,9 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const {setTimeout:delay} = require('node:timers/promises')
 
-module.exports = async function check(contents, sample, git) {
+module.exports = async function check(win, sample, git, panel, fixture) {
+  const contents=win.webContents
+  const {overlaps}=require('./space')
   fs.mkdirSync(sample)
   const env = {
     HOME:sample, PATH:path.dirname(git), GIT_CONFIG_NOSYSTEM:'1',
@@ -35,28 +37,113 @@ module.exports = async function check(contents, sample, git) {
       if (await page(script)) return
       await delay(50)
     } while (Date.now() < deadline)
+    console.log('Window diagnostic',win.getBounds(),panel.position,panel.host)
+    console.log('Page diagnostic',await page('({mode:document.documentElement.dataset.grove,side:document.documentElement.dataset.actualSide,pressure:document.querySelector("#choiceError")?.textContent,rows:document.querySelectorAll(".row").length})'))
     throw new Error(message)
   }
   console.log('Runtime:', process.versions.electron, run('--version'))
   run('init', '-q', '-b', 'main', '--template=')
   commit('Initial sample')
+  contents.on('console-message',(_e,details)=>{
+    if(details.level==='error')console.log('Renderer error',details.message?.replace(/[a-f0-9]{64}/g,'[redacted]'))
+  })
+  async function hostReady(check,label){
+    const untilTime=Date.now()+12000
+    while(Date.now()<untilTime){
+      if(check())return
+      await delay(40)
+    }
+    console.log('Expected host',fixture.getBounds(),'Detected',panel.host,'Panel',win.getBounds(),panel.position)
+    throw Error(label)
+  }
+  const near=(a,b)=>Math.abs(a-b)<=2
+  function outside(){
+    const bounds=win.getBounds(),agent=fixture.getBounds()
+    assert(!overlaps(bounds,agent),'The rail must stay outside the agent')
+    return bounds
+  }
+  await hostReady(()=>panel.host&&win.isVisible(),'Native agent window was not detected')
+  console.log('Agent',panel.host)
+  win.focus()
   await until('document.querySelector("#choices[open] #pick") !== null', 'Project picker missing')
   assert(await page('!document.hidden && !location.hash && !window.require && !window.process'))
   await page('document.getElementById("pick").click()')
-  await until('document.querySelector("#rows .row.head .subject")?.textContent.includes("Initial sample")',
+  await until('document.querySelector("#rows .row.head")?.getAttribute("aria-label")?.includes("Initial sample")',
     'First commit was not rendered')
   await until('!!document.querySelector("#rows .row.head circle")', 'Commit marker missing')
   const start = Date.now()
   commit('Updated sample')
-  await until('document.querySelector("#rows .row.head .subject")?.textContent.includes("Updated sample")',
+  await until('document.querySelector("#rows .row.head")?.getAttribute("aria-label")?.includes("Updated sample")',
     'No live update after the second commit')
   console.log('Rendered update in', Date.now() - start, 'ms including the commit')
+  const click=id=>page('document.getElementById('+JSON.stringify(id)+').click()')
+  const menu=async value=>{
+    await page('if(document.getElementById("actions").hidden)document.getElementById("railMenu").click()')
+    await page('document.querySelector("[data-dock-option='+value+']").click()')
+    await hostReady(()=>panel.dock===value,'Dock menu '+value)
+  }
+  const side=async direction=>{
+    await hostReady(()=>{
+      const b=win.getBounds(),a=fixture.getBounds()
+      return panel.position?.side===direction&&near(b.y,a.y)&&near(a.height,b.height)&&
+        near(direction==='left'?a.x-b.x-b.width:b.x-a.x-a.width,5)
+    },'Wrong edge '+direction)
+    outside()
+  }
+  await menu('left')
+  await side('left')
+  await click('fold')
+  await hostReady(()=>win.getBounds().width===38,'Compact rail width')
+  const input=(type,x,y,buttons={})=>{
+    const b=win.getBounds()
+    contents.sendInputEvent({type,x,y,globalX:b.x+x,globalY:b.y+y,...buttons})
+  }
+  input('mouseMove',17,43)
+  await until('document.documentElement.dataset.grove==="list" && !!document.querySelector("#commitPreview:not([hidden]) button")',
+    'Stationary hover did not display the commit')
+  await side('left')
+  assert.equal(await page('document.querySelector(".history").offsetWidth'),209)
+  assert(await page('document.getElementById("commitPreview").textContent.includes("Updated sample")'))
+  const edge=outside()
   await page('document.querySelector("#rows .row.head").click()')
   await until('document.querySelector("#details h2")?.textContent === "Updated sample" && !!document.querySelector("#details .file")',
     'File list missing')
+  assert(await page('document.querySelector(".history").offsetHeight>0 && !document.getElementById("commitPreview").hidden'))
+  await side('left')
+  assert.equal(edge.x+edge.width,win.getBounds().x+win.getBounds().width)
   await page('document.querySelector("#details .file").click()')
-  await until('document.querySelector("#patch .plus .source")?.textContent.includes("Updated sample")',
-    'File diff missing')
-  await page('document.getElementById("diff").close(); document.getElementById("live").click()')
-  console.log('PASS: isolated renderer, project picker, graph, live update and file diff')
+  await until('document.querySelector("#patch .plus .source")?.textContent.includes("Updated sample")','File diff missing')
+  outside()
+  await page('document.getElementById("diff").close(); document.getElementById("back").click()')
+  await page('window.railExit()')
+  await delay(400)
+  const drag=async dx=>{
+    win.focus()
+    const x=await page('Math.floor(document.getElementById("sprig").getBoundingClientRect().left)+12')
+    input('mouseMove',x,15)
+    input('mouseDown',x,15,{button:'left',clickCount:1})
+    await until('document.documentElement.hasAttribute("data-dragging")','Grip did not capture the mouse')
+    input('mouseMove',x+dx,15,{button:'left',modifiers:['leftButtonDown']})
+    await delay(60)
+    input('mouseUp',x+dx,15,{button:'left',clickCount:1})
+    await until('!document.documentElement.hasAttribute("data-dragging")','Grip retained the mouse')
+  }
+  await drag(fixture.getBounds().width+90)
+  await side('right')
+  const startBox=fixture.getBounds()
+  fixture.setBounds({...startBox,x:startBox.x+14,y:startBox.y+12,height:startBox.height-48})
+  await side('right')
+  await drag(-startBox.width-150)
+  await side('left')
+  await menu('free')
+  await hostReady(()=>panel.position?.side==='free'&&win.getBounds().width===209,'Float must stay expanded')
+  const origin=win.getBounds()
+  await drag(-28)
+  await hostReady(()=>near(win.getBounds().x,origin.x-28),'Floating drop did not move the rail')
+  await page('window.railExit();window.railFold();window.railActive(false);window.railActive(true)')
+  await delay(550)
+  assert.equal(outside().width,209)
+  assert(await page('document.documentElement.dataset.dock==="free" && document.documentElement.dataset.grove==="list"'))
+  await click('live')
+  console.log('PASS: bundled Git, live graph, stationary hover, anchored details and diff, grip drags on both sides, host movement, persistent Float')
 }

@@ -1,0 +1,199 @@
+'use strict'
+const {BrowserWindow,Menu,Tray,app,screen,ipcMain,nativeImage,Notification}=require('electron')
+const {spawn}=require('node:child_process')
+const {createInterface}=require('node:readline')
+const fs=require('node:fs')
+const path=require('node:path')
+const {fit,floating,drop,layout,shape,overlaps}=require('./space')
+const states=['auto','left','right','free']
+const rect=r=>[r.x,r.y,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0
+function logical(r){
+  if(!r||!rect(r))return null
+  const p=screen.screenToDipPoint({x:r.x,y:r.y})
+  const q=screen.screenToDipPoint({x:r.x+r.width-1,y:r.y+r.height-1})
+  return {x:p.x,y:p.y,width:q.x-p.x+1,height:q.y-p.y+1,active:r.active===true}
+}
+function attach(win,testing,t){
+  const file=path.join(app.getPath('userData'),'position.json')
+  let preference={}
+  if(!testing)try{preference=JSON.parse(fs.readFileSync(file,'utf8'))||{}}catch{}
+  let dock=states.includes(preference.dock)?preference.dock:'auto'
+  let origin=preference.origin
+  if(!origin||![origin.x,origin.y].every(Number.isFinite))origin=null
+  let helper,watchdog,tray,guide,drag,host=null,space,position,closed=false
+  let mode='line',preview=null,regions=[],lastState='',lastShape='',hidden=true
+  let ready=false,measured=false,hasAgent=false,noRoom=false,closePreview
+  const screens=()=>screen.getAllDisplays().map(d=>d.workArea)
+  const send=data=>{if(ready&&!closed)win.webContents.send('grove:placement',data)}
+  const explain=()=>t('Leave space beside the agent window.','请在 Agent 窗口旁留出空间。')
+  function hide(){
+    if(!hidden) {hidden=true;send({active:false});win.hide()}
+    lastState=''
+  }
+  function draw(){
+    if(closed||!ready||!measured||drag)return
+    // Keep a first launch usable even before an agent starts. This temporary
+    // float never overwrites an explicit docking preference.
+    const first=!host&&!hasAgent
+    const choosing=mode==='dialog'||mode==='diff'
+    if(dock!=='free'&&!first&&!choosing&&!win.isFocused()&&!host?.active)return hide()
+    const float=dock==='free'||!host
+    const displays=screens()
+    space=float?floating(host,displays,origin):fit(host,displays,dock)||fit(host,displays)
+    if(!space){
+      if(!noRoom&&!testing&&Notification.isSupported()){
+        new Notification({title:'Git Grove',body:explain(),silent:true}).show()
+      }
+      noRoom=true
+      return hide()
+    }
+    noRoom=false
+    position=layout(space,mode,!!preview)
+    const {frame,edge,extra,side}=position
+    if(overlaps(frame,host))return hide()
+    const state={active:true,dock:float?'free':dock,side,edge,extra}
+    const key=JSON.stringify(state)
+    if(key!==lastState){lastState=key;send(state)}
+    const old=win.getBounds()
+    const resized=old.width!==frame.width||old.height!==frame.height
+    if(resized||old.x!==frame.x||old.y!==frame.y)win.setBounds(frame,false)
+    const hits=mode==='details'?regions:preview?[preview]:[]
+    const mask=JSON.stringify([position.mode,frame.width,frame.height,edge,hits])
+    if(resized||mask!==lastShape){
+      win.setShape(shape(position,hits))
+      lastShape=mask
+    }
+    if(hidden){hidden=false;win.showInactive()}
+  }
+  function save(){
+    if(!testing)fs.writeFileSync(file,JSON.stringify({dock,origin}),{mode:0o600})
+  }
+  function choose(value,point){
+    if(!states.includes(value))return
+    if(host&&(value==='left'||value==='right')&&!fit(host,screens(),value)){
+      send({error:explain()})
+      return
+    }
+    if(value==='free')origin=point||space?.anchor||origin
+    dock=value
+    if(dock==='free'&&mode==='line')mode='list'
+    lastState=''
+    try{save()}catch{}
+    draw()
+  }
+  function outline(target){
+    if(!target){guide?.hide();return}
+    if(!guide){
+      guide=new BrowserWindow({frame:false,show:false,focusable:false,skipTaskbar:true,
+        alwaysOnTop:true,hasShadow:false,backgroundColor:'#1985ff',webPreferences:{sandbox:true}})
+      guide.setIgnoreMouseEvents(true)
+    }
+    const {width:w,height:h}=target
+    guide.setBounds(target)
+    guide.setShape([{x:0,y:0,width:w,height:2},{x:0,y:h-2,width:w,height:2},
+      {x:0,y:2,width:2,height:h-4},{x:w-2,y:2,width:2,height:h-4}])
+    if(!guide.isVisible())guide.showInactive()
+  }
+  function gesture(point){
+    if(!position||![point.x,point.y].every(Number.isFinite))return
+    if(point.drag==='start'){
+      drag={x:point.x,y:point.y,anchor:space.anchor,mode:space.side==='free'?'free':dock}
+      return
+    }
+    if(!drag)return
+    const x=point.x-drag.x,y=point.y-drag.y
+    const target=drop(host,screens(),drag.mode,{x:drag.anchor.x+x,y:drag.anchor.y+y},point)
+    if(point.drag==='move'){outline(target?.anchor);return}
+    drag=null
+    outline(null)
+    if(point.drag==='drop'&&target&&Math.hypot(x,y)>=4)choose(target.side,target.anchor)
+    else{
+      if(!target)send({error:explain()})
+      draw()
+    }
+  }
+  function receive(event,msg){
+    if(closed||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return
+    if(['line','list','details','dialog','diff'].includes(msg)){
+      clearTimeout(closePreview)
+      mode=msg
+      if(mode!=='list')preview=null
+      if(mode!=='details')regions=[]
+    }else if(msg?.ready===true){ready=true;lastState=''}
+    else if(msg?.dock)return choose(msg.dock)
+    else if(msg?.drag)return gesture(msg)
+    else if(Array.isArray(msg?.detailsRegions)){
+      regions=msg.detailsRegions.slice(0,2).filter(r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[1]>0)
+    }else if(mode==='list'&&typeof msg?.preview==='boolean'){
+      clearTimeout(closePreview)
+      if(!msg.preview){
+        closePreview=setTimeout(()=>{preview=null;draw()},35)
+        return
+      }
+      if(!Number.isFinite(msg.top)||!Number.isFinite(msg.height)||msg.height<=0)return
+      preview=[msg.top,msg.height]
+    }else return
+    draw()
+  }
+  function watch(){
+    if(closed)return
+    const exe=path.join(process.resourcesPath,'host',process.platform==='win32'?'grove-host.exe':'grove-host')
+    const child=helper=spawn(exe,testing?['--test-pid',String(process.pid)]:[],
+      {stdio:['ignore','pipe','ignore'],windowsHide:true})
+    child.on('error',()=>{})
+    createInterface({input:child.stdout}).on('line',line=>{
+      if(closed||child!==helper)return
+      try{host=logical(JSON.parse(line))}catch{return}
+      if(host)hasAgent=true
+      measured=true
+      draw()
+    })
+    child.on('close',()=>{
+      if(closed||child!==helper)return
+      measured=true;host=null
+      draw()
+      watchdog=setTimeout(watch,4000)
+    })
+  }
+  function show(){
+    if(closed)return
+    if(!host)hasAgent=false
+    if(!space&&host&&!fit(host,screens()))return
+    if(!win.isVisible()&&!host)draw()
+    if(host&&!host.active&&!win.isVisible()){
+      host={...host,active:true}
+      draw()
+      host.active=false
+    }
+    if(win.isVisible()){win.show();win.focus()}
+  }
+  function shutdown(){
+    if(closed)return
+    closed=true
+    clearTimeout(watchdog);clearTimeout(closePreview)
+    ipcMain.removeListener('grove:panel',receive)
+    for(const event of changes)screen.removeListener(event,draw)
+    helper?.kill()
+    guide?.destroy();tray?.destroy()
+  }
+  const changes=['display-added','display-removed','display-metrics-changed']
+  for(const event of changes)screen.on(event,draw)
+  ipcMain.on('grove:panel',receive)
+  win.on('closed',shutdown)
+  win.on('blur',()=>setImmediate(draw))
+  if(!testing){
+    const icon=nativeImage.createFromPath(path.join(__dirname,'core/web/icon.png')).resize({width:24})
+    tray=new Tray(icon)
+    tray.setToolTip('Git Grove')
+    tray.setContextMenu(Menu.buildFromTemplate([
+      {label:t('Choose Git Project…','选择 Git 项目…'),click:()=>{show();send({openProject:true})}},
+      ...states.map((value,i)=>({label:[t('Dock automatically','自动吸附'),t('Dock left','左侧吸附'),t('Dock right','右侧吸附'),t('Float','不吸附')][i],
+        click:()=>{choose(value);show()}})),
+      {type:'separator'},{label:t('Quit Git Grove','退出 Git Grove'),click:()=>app.quit()}
+    ]))
+    tray.on('click',show)
+  }
+  watch()
+  return {show,shutdown,get host(){return host},get position(){return position},get dock(){return dock}}
+}
+module.exports={attach}
