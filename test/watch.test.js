@@ -50,10 +50,10 @@ async function until(predicate,message){
     await delay(20)
   }
 }
-async function subscribe(t,repo,first='ready'){
+async function subscribe(t,repo,first='ready',ref){
   const controller=new AbortController()
   t.after(()=>controller.abort())
-  const r=await post({op:'watch',repo},token,controller.signal)
+  const r=await post({op:'watch',repo,ref},token,controller.signal)
   assert.equal(r.status,200)
   assert.match(r.headers.get('content-type'),/^application\/x-ndjson/)
   assert.equal(r.headers.get('cache-control'),'no-store')
@@ -244,4 +244,25 @@ test('slow older focus requests cannot override a newer selection or cross repos
   assert.deepEqual(stream.events,[{event:'ready'}])
   await stream.change(newer.commit)
   await stream.close()
+})
+
+test('an active ref survives lost filesystem notifications and stops checking when closed',async t=>{
+  const {cwd,git,commit}=fixture()
+  commit()
+  const repo=await add(cwd)
+  const {EventEmitter}=require('node:events')
+  // Simulate a kernel stream that remains open but drops all its events.
+  t.mock.method(fs,'watch',()=>Object.assign(new EventEmitter(),{close(){}}))
+  const stream=await subscribe(t,repo,'ready','refs/heads/main')
+  await delay(120)
+  await stream.change(commit)
+  await stream.change(commit)
+  await stream.change(()=>git('pack-refs','--all','--prune'))
+  await stream.change(commit)
+  await stream.close()
+  await delay(120)
+  const n=stream.events.length
+  commit()
+  await delay(200)
+  assert.equal(n,stream.events.length)
 })

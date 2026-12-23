@@ -6,8 +6,17 @@ const child=require('node:child_process')
 const fs=require('node:fs'),path=require('node:path')
 const {demo}=require('../scripts/fixture')
 const original=child.execFile,exec=promisify(original)
-let calls=0
-child.execFile=Object.assign(function(){},{[promisify.custom]:(...args)=>{calls++;return exec(...args)}})
+let calls=0,concurrent=0,high=0,redirect
+child.execFile=Object.assign(function(){},{[promisify.custom]:async(...args)=>{
+  calls++;high=Math.max(high,++concurrent)
+  try{
+    if(redirect&&args[1].includes('log')&&args[1].includes(redirect)){
+      args[1]=args[1].map(v=>v===redirect?'HEAD':v)
+      redirect=null
+    }
+    return await exec(...args)
+  }finally{concurrent--}
+}})
 const {history}=require('../git')
 child.execFile=original
 
@@ -62,4 +71,24 @@ test('a non-HEAD chat follows the correct loose tip and rechecks packed refs and
   const shallow=await history(f.dir,active)
   assert.deepEqual(shallow.commits.map(c=>c.id),[a.left.id])
   assert.ok(!shallow.provisional)
+})
+
+test('cold chat opens overlap refs and graph reads without trusting mismatched tips',async t=>{
+  const f=demo('en')
+  t.after(f.clean)
+  high=calls=0
+  const a=await history(f.dir,{focused:true,left:'refs/heads/main',quick:true})
+  assert.equal(a.left.id,f.git('rev-parse','main'))
+  assert.equal(a.commits[0].id,a.left.id)
+  assert.equal(high,2)
+  // Emulate a ref that moved between the two reads. Only a walk whose
+  // first ID matches the refs snapshot may reach the UI.
+  const branch='refs/heads/earlier'
+  f.git('branch','earlier','main~1')
+  redirect=branch
+  const b=await history(f.dir,{focused:true,left:branch,quick:true})
+  assert.equal(redirect,null)
+  assert.notEqual(b.left.id,b.head.id)
+  assert.equal(b.left.id,f.git('rev-parse','main~1'))
+  assert.equal(b.commits[0].id,b.left.id)
 })

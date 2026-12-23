@@ -22,7 +22,7 @@ function watch(dir,res,ref){
   // On macOS, directory notifications can arrive in a later FSEvents batch.
   // Watch the selected loose file too. The directory watch stays authoritative
   // across checkout, packing, deletion and atomic file replacement.
-  if(process.platform==='darwin'&&typeof ref==='string')watchTip(dir,res,ref)
+  if(typeof ref==='string')watchTip(dir,res,ref)
   res.once('close',()=>{
     streams--
     group.clients.delete(res)
@@ -32,38 +32,83 @@ function watch(dir,res,ref){
 }
 
 function watchTip(dir,res,initial){
-  let closed=false,handle,generation=0,delay
-  const close=()=>{
-    generation++
-    clearTimeout(delay)
-    handle?.close()
-    handle=null
+  // A watcher follows an inode. Git atomically replaces refs, so a second
+  // change can land between the notification and rearming the file watcher.
+  // Check the selected path's metadata independently. No Git commands,
+  // directory walks or object reads are needed on a quiet checkout.
+  const implicit=!initial||initial==='HEAD'
+  if(!implicit&&normalizeBranch(initial)!==initial)return
+  let closed=false,busy=false,pending=false,handle,timer,previous,common,head
+  let activeUntil=Date.now()+2000,headMark='',ref=implicit?'':initial
+  function detach(){handle?.close();handle=null}
+  res.once('close',()=>{closed=true;clearTimeout(timer);detach()})
+  function queue(delay){
+    if(closed)return
+    clearTimeout(timer)
+    timer=setTimeout(sample,delay)
+    timer.unref?.()
   }
-  res.once('close',()=>{closed=true;close()})
-  async function attach(){
-    const ticket=++generation
-    const {worktree,common}=await metadata(dir)
-    let ref=initial
-    if(!ref||ref==='HEAD'){
-      const head=path.join(worktree,'HEAD')
-      const stat=await fs.promises.lstat(head)
-      if(!stat.isFile()||stat.size>2048)return
-      ref=(await fs.promises.readFile(head,'utf8')).trim().replace(/^ref: /,'')
-    }
-    if(!/^refs\/(heads|remotes)\//.test(ref)||normalizeBranch(ref)!==ref)return
-    const root=await fs.promises.realpath(common)
-    const file=path.resolve(root,ref)
-    if(!file.startsWith(root+path.sep)||await fs.promises.realpath(file)!==file)return
-    if(closed||ticket!==generation||res.destroyed)return
-    handle=fs.watch(file,{persistent:false},()=>{
-      if(closed||ticket!==generation||res.destroyed)return
-      close()
-      if(!res.write(line('change')))return res.destroy()
-      delay=setTimeout(()=>attach().catch(()=>{}),4)
+  const stamp=async(file,maxBytes=Infinity)=>{
+    const s=await fs.promises.lstat(file).catch(e=>{
+      if(!['ENOENT','ENOTDIR'].includes(e.code))throw e
     })
-    handle.once('error',()=>{if(ticket===generation)close()})
+    if(s&&(!s.isFile()||s.size>maxBytes))throw Error('Unexpected Git metadata')
+    return s?[s.dev,s.ino,s.ctimeMs,s.mtimeMs,s.size].join(':'):''
   }
-  attach().catch(()=>{})
+  function arm(file){
+    if(closed||handle||!file||process.platform!=='darwin')return
+    const current=handle=fs.watch(file,{persistent:false},()=>{
+      if(closed||handle!==current)return
+      detach()
+      if(busy)pending=true
+      else queue(0)
+    })
+    current.once('error',()=>{if(handle===current)detach()})
+  }
+  async function sample(){
+    if(closed||res.destroyed)return
+    busy=true
+    try{
+      if(implicit){
+        const next=await stamp(head,2048)
+        if(next!==headMark){
+          ref=''
+          if(next){
+            const text=(await fs.promises.readFile(head,'utf8')).trim()
+            const name=text.startsWith('ref: ')?text.slice(5):''
+            if(name&&normalizeBranch(name)===name)ref=name
+          }
+          headMark=next
+        }
+      }
+      const file=ref?path.resolve(common,ref):null
+      if(file&&!file.startsWith(common+path.sep))return
+      const loose=file?await stamp(file):''
+      const packed=ref&&!loose?await stamp(path.join(common,'packed-refs')):''
+      const next=headMark+'|'+loose+'|'+packed
+      if(closed||res.destroyed)return
+      if(next!==previous){
+        detach()
+        activeUntil=Date.now()+2000
+        if(previous!==undefined&&!res.write(line('change')))return res.destroy()
+        previous=next
+      }
+      if(!handle&&loose&&process.platform==='darwin'&&await fs.promises.realpath(file)===file)arm(file)
+    }catch{
+      // Directory notifications remain active for reftable, transient
+      // metadata changes, unsupported filesystems and missing loose refs.
+      detach()
+    }finally{
+      busy=false
+      queue(pending?0:Date.now()<activeUntil?64:240)
+      pending=false
+    }
+  }
+  metadata(dir).then(async roots=>{
+    common=await fs.promises.realpath(roots.common)
+    head=path.join(roots.worktree,'HEAD')
+    await sample()
+  }).catch(()=>{})
 }
 
 function createGroup(dir){

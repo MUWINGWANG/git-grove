@@ -73,23 +73,14 @@ async function verify() {
     await page.evaluate(()=>{
       window.railDock('free')
       window.railPreviewSide('right',382)
-      const original=window.fetch
-      window.stats={}
-      window.fetch=async(url,args)=>{
-        if(url!=='/api'||JSON.parse(args.body).op!=='history')return original(url,args)
-        const s=window.stats
-        s.sent=Date.now()
-        const response=await original(url,args)
-        const parse=response.json.bind(response)
-        response.json=async()=>{const v=await parse();s.received=Date.now();s.fast=!!v.provisional;return v}
-        return response
-      }
+      // A watch request can span two samples. Time the matching row
+      // itself, regardless of which read supplied it.
       window.startCheck=(branch,label,context)=>{
         const r=window.stats={t:Date.now()}
         const observer=new MutationObserver(()=>{
           if(r.dom||ui.data?.left.ref!==branch||!document.querySelector('.row'))return
           if(label&&!document.querySelector('.head')?.getAttribute('aria-label')?.includes(label))return
-          if(!r.received)return
+          r.fast=!!ui.data?.provisional
           observer.disconnect()
           r.dom=Date.now()
           requestAnimationFrame(()=>requestAnimationFrame(()=>r.paint=Date.now()))
@@ -99,7 +90,7 @@ async function verify() {
       }
     })
     const a='refs/heads/topic/search',b='refs/heads/topic/notes'
-    const count=process.argv.includes('--short')?10:30
+    const count=process.argv.includes('--stress')?100:process.argv.includes('--short')?10:30
     const quantile=(list,q)=>list.slice().sort((a,b)=>a-b)[Math.ceil(q*list.length)-1]
     function percentiles(list){
       return {n:list.length,median:quantile(list,.5),p95:quantile(list,.95),max:Math.max(...list)}
@@ -107,7 +98,7 @@ async function verify() {
     function metrics(rows){
       const times=rows.map(o=>o.paint-o.t)
       return {...percentiles(times),fast:rows.filter(o=>o.fast).length,
-        wait:quantile(rows.map(o=>o.sent-o.t),.5),api:quantile(rows.map(o=>o.received-o.sent),.5),dom:quantile(rows.map(o=>o.dom-o.t),.5)}
+        dom:quantile(rows.map(o=>o.dom-o.t),.5)}
     }
     async function finished(){
       await page.waitForFunction(()=>window.stats.paint>0)

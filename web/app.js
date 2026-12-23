@@ -270,6 +270,16 @@ function cancelRead(){
  ui.loading=false
  $('refresh').classList.remove('busy')
 }
+function verifiedSamePage(old,data){
+ if(!old?.provisional||data.provisional||!ui.focused||data.all||data.more!==old.more)return false
+ if(old.left.id!==data.left.id||old.left.ref!==data.left.ref||old.commits.length!==data.commits.length)return false
+ // The long tail is shared by identity when retained across a refresh.
+ if(old.commits!==data.commits&&!data.commits.every((c,i)=>{
+   const p=old.commits[i]
+   return p.id===c.id&&p.t===c.t&&p.a===c.a&&p.s===c.s&&String(p.parents)===String(c.parents)
+ }))return false
+ return ['head','left','base','branches','tags'].every(key=>JSON.stringify(old[key])===JSON.stringify(data[key]))
+}
 function presentHistory(d,first,append=false){
    ui.data=d
    ui.layout=displayGraph(d.commits,d.left.id,d.base.id,!!(d.ahead&&d.behind))
@@ -310,7 +320,10 @@ async function refresh(force=false,append=false,verify=false){
    updated()
    clearTimeout(verifyTimer)
    if(d.provisional)verifyTimer=setTimeout(()=>refresh(false,false,true),650)
-   if(d.unchanged)return
+   if(d.unchanged){
+     if(previous&&!d.provisional)previous.provisional=false
+     return
+   }
    if(previous&&previous.version!==d.version&&ui.pathIDs)clearPath()
    if(d.prepend){
      if(previous?.commits[0]?.id!==d.prepend)return refresh(true)
@@ -323,6 +336,9 @@ async function refresh(force=false,append=false,verify=false){
      d.commits=previous.commits;d.more=previous.more
    }else if(append)d={...previous,more:d.more,commits:previous.commits.concat(d.commits)}
    else if(d.version===previous?.version && previous.commits.length>d.commits.length)d=previous
+   // A successful verification usually just changes the version token.
+   // Preserve the existing DOM, hover target, focus and any selected text.
+   if(!append&&verifiedSamePage(previous,d)){ui.data=d;return}
    if(ui.left && d.left.ref!==ui.left&&!ui.focused)ui.left=''
    if(ui.base && d.base.ref!==ui.base)ui.base=''
    if(!d.base.id||d.base.ref===d.left.ref)if(ui.mode!=='all')ui.mode='both'

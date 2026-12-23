@@ -230,6 +230,14 @@ async function readHistory(dir,q){
     if(preview)return preview
   }
   const focused=q.focused===true&&q.all!==true
+  // An uncached chat does not need to wait for all ref names before
+  // walking its own branch. Only accept a walk that starts at the exact
+  // ID from the independent refs snapshot, including during a checkout.
+  const target=q.left||'HEAD'
+  const cold=focused&&q.quick===true&&!q.offset&&!q.known&&!require('./quick').available(dir,q)&&
+    (target==='HEAD'||normalizeBranch(target)===target)
+  const early=cold&&git(dir,[...logArgs,'--topo-order','--max-count='+(firstBatch+1),
+    '--end-of-options',target,'--']).catch(error=>({error}))
   const [{branches,tags,sym,head,tip,signature},limits]=await Promise.all([refsFor(dir,focused),boundary(dir)])
   const keys=branches.map(x=>x.ref)
   const requested=q.left&&q.left!=='HEAD'
@@ -265,7 +273,11 @@ async function readHistory(dir,q){
   const tips=[left.id]
   if(base.id && left.id!==base.id)tips.push(base.id)
   if(all)tips.push('--branches','--remotes')
-  const raw=await git(dir,[...logArgs,'--topo-order','--max-count='+(pageSize+1),'--skip='+offset,...tips,'--'])
+  let raw=early&&await early
+  if(raw?.error?.killed||raw?.error?.name==='AbortError')throw raw.error
+  if(typeof raw!=='string'||!raw.startsWith(left.id+'\0')){
+    raw=await git(dir,[...logArgs,'--topo-order','--max-count='+(pageSize+1),'--skip='+offset,...tips,'--'])
+  }
   Object.assign(out,parseLog(raw,pageSize))
   if(offset)return {version,commits:out.commits,more:out.more}
   if(pageKey&&raw.length<=192*1024){
