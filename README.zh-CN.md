@@ -1,14 +1,32 @@
 # Git Grove
 
-[English](README.md) · [Mac 构建记录](https://github.com/MUWINGWANG/git-grove/actions/workflows/macos.yml) · [静态海报](docs/git-grove.png)
+[![下载 Git Grove Mac 版](docs/download-mac.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg)
 
-![用 Git Grove 查看 AI 新增的浇水计数器，确认这次提交还没进主线，并逐行核对改动](docs/git-grove.gif)
+**Apple 芯片 · macOS 13 及以上** · [ZIP 压缩包](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.zip) · [校验值](https://github.com/MUWINGWANG/git-grove/releases/latest/download/SHA256SUMS.txt) · [English](README.md)
 
-**AI 说改好了。这条提交进了主线吗？**
+> 当前版本只有临时签名，尚未通过 Apple 公证。macOS 可能会阻止打开。也可以[在本机构建](#在本机构建)。
 
-Git Grove 给不想为看历史而再开一个 IDE 的人用。把鼠标移到 Agent 窗口边缘，找出那条提交，点开就能看到哪些分支已经包含它。整个过程只读本地 Git 数据。
+**AI 说「改好了」。到底改了什么？这次提交进主线了吗？**
 
-> Mac 预览版 · 已验证 Apple 芯片 Mac 上的 Codex 桌面窗口。项目独立开发，与 OpenAI 没有隶属关系。
+如果你平时在 Codex 对话里做产品，很少打开 IDE，Git Grove 可以把只读的 Git 提交图放在聊天窗口旁。看一眼就能知道改动在哪条分支上，点开还能核对具体改了哪些文件、哪几行。
+
+![AI 加了浇水计数器，改动涉及四个文件。点开提交，发现它还没进主线，再查看日历代码的变化。](docs/git-grove.gif)
+
+[查看静态海报](docs/git-grove.png)
+
+### 谁会用到它
+
+- **用自然语言做产品的产品经理、设计师和独立开发者**，演示前就能确认新功能改了哪些文件，这次提交是否进入主线。
+- **习惯在 Agent 里工作的开发者**，无需专门打开 IDE，就能沿着提交记录查到具体改动。
+- **同时让多个 Agent 干活的人**，可以对比分支、切换工作区，查清每条分支包含哪些提交，历史从哪里分叉。
+
+### 安装 Mac 应用
+
+1. 打开下载的 DMG，把 **Git Grove** 拖到 **应用程序**。
+2. 启动 Git Grove，点菜单栏图标，选「选择 Git 项目…」，打开本机 Git 仓库所在文件夹。
+3. 切回 Codex，给窗口旁留一点空间。鼠标移到提交线上就能展开列表。
+
+桌面应用内置 Git 和 Node.js，无需登录 GitHub、安装 IDE、配置终端或填写模型密钥。中文系统显示中文，其他系统默认显示英文，提交说明、作者和文件名保留原文。
 
 ### 从一条线开始
 
@@ -26,15 +44,9 @@ Git Grove 给不想为看历史而再开一个 IDE 的人用。把鼠标移到 A
 | 拖动左上角六点手柄 | 向 Agent 窗口左侧或右侧拖动，松手吸附。收起时拖顶部图标也可以换边 |
 | 点击手柄或「⋯」 | 选择自动吸附、左侧吸附、右侧吸附或不吸附。不吸附时可自由拖动，列表始终展开 |
 
-### 试用 Mac 应用
+### 在本机构建
 
-适用于 macOS 13 及以上的 Apple 芯片 Mac。应用内置 Node.js，电脑上需要有可用的 Git。英文是默认语言，中文系统自动显示中文。提交说明、作者和文件名保留原文。
-
-1. 登录 GitHub，打开 [Mac 构建记录](https://github.com/MUWINGWANG/git-grove/actions/workflows/macos.yml)，进入一次成功的构建。在 Artifacts 下下载 **Git-Grove-macOS-arm64**，有效期 14 天。
-2. 解压后可以看到校验文件和 `Git-Grove-macOS-arm64.zip`。再解压这个 ZIP，得到 **Git Grove.app**。
-3. 启动后，从菜单栏选择「选择 Git 项目…」，选中本机 Git 仓库，切回 Codex 窗口。
-
-应用使用本地临时签名，尚未完成 Apple 分发签名与公证。macOS 可能会拦截下载的应用。也可以安装 Apple 命令行工具、Git 和官方 Node.js 22 的 arm64 发行包（至少 22.12，需保留随附许可），在仓库根目录构建。
+在 Apple 芯片 Mac 上安装 Apple 命令行工具、Git 和官方 Node.js 22 的 arm64 发行包（至少 22.12，保留随附许可）。在仓库根目录运行下列命令，脚本会下载、校验并编译 Git，在 `dist/` 生成 DMG 和 ZIP。
 
 ```sh
 npm test
@@ -47,12 +59,12 @@ shasum -a 256 -c SHA256SUMS.txt
 
 可选插件面向 **Apple 芯片 Mac**。运行需要 Node.js 22.12 或更新版本，以及可用的 Git，已测试 Git 2.50 和 2.52。Codex 桌面应用内含的 Node 可作为本机备选。插件使用 macOS 自带的 WebKit。运行插件不需要安装 Electron，也不用配置模型密钥。
 
-1. 解压适配当前机器的插件包。在 Codex 插件目录里添加解压出的本地插件市场，并安装 Git Grove。也可以在终端使用下列命令。
+1. 在仓库根目录运行 `npm run package` 生成本地插件市场。用下列命令添加市场并安装 Git Grove。
 2. 在有本地 Git 工作区的项目中，请 Codex「用 Git Grove 显示当前项目的提交线」。
 3. Mac 伴随程序会读取前台应用标识和窗口边界，贴到支持的 Agent 窗口旁。它不会读取聊天内容。吸附时，换到无关应用会隐藏。
 
 ```sh
-codex plugin marketplace add ./git-grove-plugins
+codex plugin marketplace add ./review/git-grove-plugins
 codex plugin add git-grove@git-grove-local
 ```
 
@@ -72,10 +84,10 @@ npm run web
 - **谁改了代码**　作者来自 Git 元数据，共同作者取自提交说明。看板不能根据代码猜测参与过的 Agent。
 - **是否已上线**　只看已提交的本机历史，不能判断部署状态，也不展示工作区未提交的改动。
 - **显示范围**　历史每次加载 1,500 条，搜索只展示已加载的匹配项。单文件文本差异上限为 2 MB 或 14,000 行，单张图片上限为 6 MB。未下载的对象和浅克隆可能缺失历史。
-- **自动吸附**　这是插件附带的 macOS 浮条，跟随窗口，不读取对话。换聊天后需要重新指定项目或手动切换。拖动手柄时，以整个 Agent 窗口的外沿为准。悬停预览和详情优先向外展开，空间有限时上下排列。列表标准宽度 209 点，窄栏至少需要 96 点，有空间时另留 5 点间隔。拖向空间不足的一侧时保留原位置并提示。两侧都不足时可从菜单栏选择独立显示。尚未验证 Intel Mac、Windows、Linux 或 Claude 桌面端的吸附体验。
+- **自动吸附**　macOS 浮条跟随窗口，不读取对话。换聊天后需要重新指定项目或手动切换。拖动手柄时，以整个 Agent 窗口的外沿为准。悬停预览和详情优先向外展开，空间有限时上下排列。列表标准宽度 209 点，窄栏至少需要 96 点，有空间时另留 5 点间隔。拖向空间不足的一侧时保留原位置并提示。两侧都不足时可从菜单栏选择独立显示。尚未验证 Intel Mac、Windows、Linux 或 Claude 桌面端的吸附体验。
 - **本地数据**　仅支持受信任的本机仓库。插件会在本机记录手动添加的项目路径和临时连接信息，独立应用的目录为 `~/Library/Application Support/Git Grove`，单独启动插件服务时的默认目录为 `~/.git-grove`。它会在常用开发目录发现仓库，其他项目可手动添加。本地伴随服务只绑定 `127.0.0.1:17643`。普通插件包不改系统登录项。
-- **分发状态**　当前预览使用本机临时签名，未完成 Apple 开发者分发签名或公证。系统可能阻止从网上下载的版本启动。
+- **分发状态**　当前版本使用本机临时签名，未完成 Apple 开发者分发签名或公证。系统可能阻止从网上下载的版本启动。
 
 ### 许可
 
-项目代码使用 [MIT 许可](LICENSE)。
+Git Grove 是独立项目，与 OpenAI 没有隶属关系。项目代码使用 [MIT 许可](LICENSE)。应用中附有 Node.js 的许可声明。独立运行的 Git 遵循 GPLv2，[发行页](https://github.com/MUWINGWANG/git-grove/releases/latest)提供对应的完整 Git 源码及[构建脚本](scripts/build-git.js)。

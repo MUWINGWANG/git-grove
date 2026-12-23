@@ -1,22 +1,32 @@
 # Git Grove
 
-[简体中文](README.zh-CN.md) · [Mac builds](https://github.com/MUWINGWANG/git-grove/actions/workflows/macos.yml) · [Still image](docs/git-grove.png)
+[![Download Git Grove for Mac](docs/download-mac.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg)
 
-**See what your AI agent committed and whether it reached `main`, without opening an IDE.**
+**Apple silicon · macOS 13+** · [ZIP](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.zip) · [Checksums](https://github.com/MUWINGWANG/git-grove/releases/latest/download/SHA256SUMS.txt) · [简体中文](README.zh-CN.md)
 
-![An animated Git Grove walkthrough. A watering counter changes four files on feature/streak. The commit has yet to reach main. Opening calendar.js reveals the new label.](docs/git-grove.gif)
+> This build has an ad hoc signature and lacks Apple notarization. Gatekeeper may block it. [Build from source](#build-from-source) if you need a local build.
 
-When you build in a chat window, “done” can mean a change is sitting on a feature branch. Git Grove puts the commit graph beside the conversation so you can check for yourself. It reads the Git history on your Mac. Your code stays there.
+**Your coding agent says “done.” What changed, and did it reach `main`?**
 
-## Try it on a Mac
+Git Grove puts a read-only Git graph beside your AI chat. If you build software in Codex and rarely open an IDE, you can check the actual commits without leaving the conversation.
 
-The desktop preview runs on **Apple silicon with macOS 13 or later**. You need a working Git installation. The app includes Node.js.
+![A 16-second walkthrough. A watering counter changes four files on feature/streak. The commit has yet to reach main. Opening calendar.js reveals the new label.](docs/git-grove.gif)
 
-1. Open the [Mac build history](https://github.com/MUWINGWANG/git-grove/actions/workflows/macos.yml). Choose a successful run, sign in to GitHub and download **Git-Grove-macOS-arm64** under **Artifacts**.
-2. Unzip the artifact. It contains `SHA256SUMS.txt` and `Git-Grove-macOS-arm64.zip`. Unzip the latter to get **Git Grove.app**.
-3. Open Git Grove. From its menu bar icon, choose **Choose Git Project…** and select a local repository. Bring Codex to the front and leave some space beside the window.
+[View a still image](docs/git-grove.png)
 
-The preview uses an ad hoc signature. Apple has not notarized it, so macOS may block a downloaded copy. You can [build it from source](#build-from-source). GitHub keeps the preview artifacts for 14 days.
+## Who it’s for
+
+- **Product managers, designers and founders who build by prompting.** Before a demo, check which files changed and whether the new feature made it into your main branch.
+- **Developers who work in an agent window.** Follow a commit from its summary to the exact lines it changed without opening a separate IDE.
+- **People running several agents in parallel.** Compare branches and worktrees to see which commits each branch contains and where the histories split.
+
+## Install on a Mac
+
+1. Open the [disk image](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg) and drag **Git Grove** into **Applications**.
+2. Launch the app. Click its menu bar icon, then **Choose Git Project…**. Select the folder containing your local Git repository.
+3. Bring Codex to the front and leave a little space beside the window. Hover over the graph to expand it.
+
+The app includes Git and Node.js. You can download it without a GitHub account. No IDE, terminal setup, plugin or API key is needed to use the desktop app.
 
 ## Read a change in three steps
 
@@ -47,7 +57,7 @@ Docking has been tested with Codex on Apple silicon. Other desktop agents, Intel
 
 ## Build from source
 
-Use Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
+Use an Apple silicon Mac with Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
 
 ```sh
 npm test
@@ -56,7 +66,7 @@ cd dist
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-The build verifies the extracted app, tests window placement, and starts the embedded service on an isolated port. The same checks run in [GitHub Actions](.github/workflows/macos.yml).
+The build downloads and verifies the Git source archive, compiles Git, and creates a DMG and ZIP in `dist/`. It checks the disk image and tests window placement, commit history and file diffs in an isolated repository. The same checks run in [GitHub Actions](.github/workflows/macos.yml).
 
 For a browser-only view, run `npm run web` and open the local link it prints. Only one Git Grove service can use port 17643 at a time.
 
@@ -74,4 +84,6 @@ Install development dependencies with `npm ci`. The browser checks use Google Ch
 
 </details>
 
-Independent project. Git Grove is not affiliated with OpenAI. [MIT license](LICENSE).
+## License
+
+Git Grove is an independent project under the [MIT license](LICENSE), unaffiliated with OpenAI. The Mac app bundles Node.js with its license notices and runs Git as a separate executable under GPLv2. The [release assets](https://github.com/MUWINGWANG/git-grove/releases/latest) include the matching Git source archive. See [how we build Git](scripts/build-git.js).
