@@ -1,5 +1,7 @@
 'use strict'
 const {execFile}=require('node:child_process')
+const {AsyncLocalStorage}=require('node:async_hooks')
+const reads=new AsyncLocalStorage()
 const {promisify}=require('node:util')
 const exec=promisify(execFile)
 const os=require('node:os'),path=require('node:path'),fs=require('node:fs')
@@ -25,6 +27,13 @@ const GIT=desktopBundle ? path.resolve(__dirname,'../MacOS/git') :
 class UserError extends Error {}
 function ensure(condition,message='请求格式不正确。') {if(!condition)throw new UserError(message)}
 function digest(s){return createHash('sha256').update(s).digest('hex').slice(0,24)}
+function normalizeBranch(value){
+  if(typeof value!=='string'||!value||value.length>1024||value==='HEAD')return ''
+  const b=value.replace(/^refs\/(heads|remotes)\//,'')
+  if(!b||b.startsWith('-')||b.startsWith('refs/')||b==='@'||/[\x00-\x20\x7f~^:?*\[\\]/.test(b)||
+    b.includes('..')||b.includes('@{')||b.endsWith('.')||b.split('/').some(p=>!p||p.startsWith('.')||p.endsWith('.lock')))return ''
+  return (value.startsWith('refs/remotes/')?'refs/remotes/':'refs/heads/')+b
+}
 async function resolvePath(input){
   ensure(typeof input==='string' && input.length<4096 && !input.includes('\0'))
   let dir=input.trim().replace(/^~\//,home+'/')
@@ -38,8 +47,10 @@ async function resolvePath(input){
   return dir
 }
 async function git(dir,args,extra={}){
+  const signal=reads.getStore()
+  signal?.throwIfAborted()
   const options={
-    cwd:dir,timeout:16000,maxBuffer:32*1024*1024,
+    signal,cwd:dir,timeout:16000,maxBuffer:32*1024*1024,
     windowsHide:true,env:{...readEnv,LC_ALL:'en_US.UTF-8',
       GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:'',
       GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:nullFile,GIT_PAGER:'cat',GIT_NO_REPLACE_OBJECTS:'1'},
@@ -81,8 +92,8 @@ async function stamp(files){
 }
 // Fetching more parents of a shallow clone can alter the graph without
 // moving any refs. Include the boundary file in every version comparison.
-async function boundary(dir){
-  const {common}=await metadata(dir)
+async function boundary(dir,roots){
+  const {common}=roots||await metadata(dir)
   return stamp([path.join(common,'shallow'),path.join(common,'info','grafts')])
 }
 const isID=s=>typeof s==='string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s)
@@ -98,14 +109,18 @@ function split(s){return s?s.split(' '):[]}
 // Include HEAD in the same snapshot. A separate symbolic-ref is only needed
 // for an unborn branch or older versions of Git without root ref support.
 let supportsRootRefs=true
-async function refsFor(dir){
+async function refsFor(dir,focused=false){
   const args=['for-each-ref','--sort=-committerdate','--format=%(refname)%00%(objectname)%00%(symref)%00%(*objectname)%00%(upstream)']
+  // An agent switch needs branch tips, not the commit dates or subjects of
+  // hundreds of unrelated branches. Keep annotated-tag peeling for Compare.
+  if(focused)args.splice(1,2,'--format=%(refname)%00%(objectname)%00%(symref)%00%00%(upstream)')
   const namespaces=['refs/heads','refs/remotes','refs/tags']
   let refText,headRef='',headID='',tip
   if(supportsRootRefs){
     // The tip metadata and ref names must describe the same read of HEAD.
     const tipFormat='%(if:equals=HEAD)%(refname)%(then)%00%(parent)%00%(authorname)%00%(authordate:unix)%00%(subject)%00%(end)'
-    try{refText=await git(dir,[args[0],args[1],args[2]+tipFormat,'--include-root-refs','HEAD',...namespaces])}
+    const fields=focused?args:[args[0],args[1],args[2]+tipFormat]
+    try{refText=await git(dir,[...fields,'--include-root-refs','HEAD',...namespaces])}
     catch(e){if(e.code!==129)throw e;supportsRootRefs=false}
   }
   if(refText===undefined)refText=await git(dir,[...args,...namespaces])
@@ -169,19 +184,76 @@ function recordPage(out,dir,limits){
   }
   return out
 }
-async function history(dir,q){
-  const [{branches,tags,sym,head,tip,signature},limits]=await Promise.all([refsFor(dir),boundary(dir)])
+// Revalidate refs and shallow boundaries before reusing any page. A quick
+// switch back to the same immutable tip does not need a second revision walk.
+const firstPages=new Map()
+const firstBatch=128
+const logArgs=['log','--no-decorate','--no-notes','--no-show-signature',
+  '--format=%H%x00%P%x00%an%x00%at%x00%s','-z']
+function parseLog(raw,limit,stopAtMerge=false){
+  const bits=raw.split('\0'),commits=[]
+  for(let i=0;i+4<bits.length;i+=5){
+    if(commits.length===limit)return {commits,more:true}
+    const [id,p,a,t,s]=bits.slice(i,i+5)
+    const parents=split(p)
+    commits.push({id,parents,a,t:+t,s})
+    if(stopAtMerge&&parents.length!==1)break
+  }
+  return {commits,more:false}
+}
+// When ordering a large DAG is slow, show the unquestionably ordered prefix
+// from the requested tip. The first merge is the last safe entry. Do not
+// represent older first-parent history as the complete branch graph.
+function prefix(dir,q,signal){
+  return reads.run(signal,async()=>{
+    const ref=q.left||'HEAD'
+    ensure(ref==='HEAD'||normalizeBranch(ref)===ref)
+    const raw=await git(dir,[...logArgs,'--first-parent','--max-count=32','--end-of-options',ref,'--'],
+      {timeout:3500,maxBuffer:2*1024*1024})
+    const {commits}=parseLog(raw,32,true)
+    ensure(isID(commits[0]?.id))
+    const left={ref,id:commits[0].id}
+    const empty={ref:'',id:''}
+    return {partial:true,version:'',left,head:ref==='HEAD'?left:empty,base:empty,
+      all:false,branches:[],tags:[],ahead:0,behind:0,common:'',commits,more:false}
+  })
+}
+function history(dir,q,signal){
+  return reads.run(signal,()=>readHistory(dir,q))
+}
+async function readHistory(dir,q){
+  if(q.quick===true&&q.focused===true&&!q.offset&&!q.all&&require('./quick').available(dir,q)){
+    const roots=await metadata(dir)
+    const limits=await boundary(dir,roots)
+    const preview=await require('./quick').fastPage(dir,q,roots,limits).catch(()=>null)
+    reads.getStore()?.throwIfAborted()
+    if(preview)return preview
+  }
+  const focused=q.focused===true&&q.all!==true
+  const [{branches,tags,sym,head,tip,signature},limits]=await Promise.all([refsFor(dir,focused),boundary(dir)])
   const keys=branches.map(x=>x.ref)
-  const left=(q.left && q.left!=='HEAD' && branches.find(x=>x.ref===q.left)) || (head.id?head:branches[0]) || head
-  const def=chooseBase(keys,left.ref,sym)
-  const base=branches.find(x=>x.ref===q.base)||branches.find(x=>x.ref===def)||{ref:'',id:''}
+  const requested=q.left&&q.left!=='HEAD'
+  const exact=requested&&branches.find(x=>x.ref===q.left)
+  const missing=!!(focused&&requested&&!exact&&head.ref!==q.left)
+  if(missing)ensure(typeof q.left==='string'&&q.left.length<=1024&&/^refs\/(heads|remotes)\//.test(q.left))
+  const left=missing?{ref:q.left,id:''}:exact||(focused||head.id?head:branches[0])||head
+  const def=focused?'':chooseBase(keys,left.ref,sym)
+  const base=(!focused&&(branches.find(x=>x.ref===q.base)||branches.find(x=>x.ref===def)))||{ref:'',id:''}
   const all=q.all===true
-  const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits]))
+  const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits,focused]))
   if(version===q.known)return {version,unchanged:true}
   const out={version,left,base,all,head,branches,tags,ahead:0,behind:0,common:'',commits:[],more:false}
-  if(!left.id)return out
+  if(!left.id)return missing?{...out,missing}:out
   const offset=Number.isSafeInteger(q.offset)&&q.offset>0&&q.offset<=2147483647?q.offset:0
   if(offset && q.version!==version)return {reload:true}
+  const pageKey=focused&&!offset&&JSON.stringify([dir,limits,left.id])
+  const pageSize=pageKey?firstBatch:batch
+  const saved=pageKey&&firstPages.get(pageKey)
+  if(saved){
+    const page={...out,...saved}
+    require('./quick').remember(dir,q,limits,page)
+    return page
+  }
   const prev=q.incremental===true&&q.known&&cursors.get(q.known)
   if(!offset&&!all&&prev&&tip&&prev.dir===dir&&prev.limits===limits&&prev.base===base.id&&
      left.ref===head.ref&&left.id===tip.id&&prev.ref===left.ref&&tip.parents[0]===prev.id){
@@ -193,15 +265,14 @@ async function history(dir,q){
   const tips=[left.id]
   if(base.id && left.id!==base.id)tips.push(base.id)
   if(all)tips.push('--branches','--remotes')
-  const raw=await git(dir,['log','--topo-order','--no-decorate','--no-notes','--no-show-signature',
-    '--format=%H%x00%P%x00%an%x00%at%x00%s','-z','--max-count='+(batch+1),'--skip='+offset,...tips,'--'])
-  const bits=raw.split('\0')
-  for(let i=0;i+4<bits.length;i+=5){
-    if(out.commits.length===batch){out.more=true;break}
-    const [id,p,a,t,s]=bits.slice(i,i+5)
-    out.commits.push({id,parents:split(p),a,t:+t,s})
-  }
+  const raw=await git(dir,[...logArgs,'--topo-order','--max-count='+(pageSize+1),'--skip='+offset,...tips,'--'])
+  Object.assign(out,parseLog(raw,pageSize))
   if(offset)return {version,commits:out.commits,more:out.more}
+  if(pageKey&&raw.length<=192*1024){
+    if(firstPages.size>=12)firstPages.delete(firstPages.keys().next().value)
+    firstPages.set(pageKey,{commits:out.commits,more:out.more})
+    require('./quick').remember(dir,q,limits,out)
+  }
   if(base.id===left.id)out.common=left.id
   else if(base.id){
     const comparison=comparePage(out.commits,left.id,base.id)
@@ -357,4 +428,4 @@ async function fileDiff(dir,q){
     throw err
   }
 }
-module.exports={GIT,git,metadata,byPath,ensure,UserError,resolvePath,history,details,fileDiff,digest,filesFromRaw,chooseBase}
+module.exports={GIT,git,metadata,normalizeBranch,byPath,ensure,UserError,resolvePath,history,prefix,details,fileDiff,digest,filesFromRaw,chooseBase}
