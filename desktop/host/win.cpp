@@ -24,18 +24,23 @@ static HANDLE parentProcess() {
     return handle;
 }
 
-static bool matchesProcess(DWORD pid) {
+static std::string clientForProcess(DWORD pid) {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!process) return false;
+    if (!process) return {};
     wchar_t file[2048]{};
     DWORD size = static_cast<DWORD>(sizeof(file) / sizeof(file[0]));
     const bool found = QueryFullProcessImageNameW(process, 0, file, &size) != FALSE;
     CloseHandle(process);
-    if (!found) return false;
+    if (!found) return {};
     const wchar_t *last = std::wcsrchr(file, L'\\');
     const wchar_t *name = last ? last + 1 : file;
-    return !_wcsicmp(name, L"Codex.exe") || !_wcsicmp(name, L"Claude.exe") ||
-           !_wcsicmp(name, L"ChatGPT.exe");
+    std::string ascii;
+    for (; *name; ++name) {
+        if (*name > 127) return {};
+        ascii.push_back(static_cast<char>(*name));
+    }
+    if (ascii.size() < 5 || _stricmp(ascii.c_str() + ascii.size() - 4, ".exe")) return {};
+    return agentKind(ascii.substr(0, ascii.size() - 4));
 }
 
 class WindowsDesktop {
@@ -43,6 +48,7 @@ class WindowsDesktop {
     HWND fixture;
     HWND known = nullptr;
     DWORD knownPid = 0;
+    std::string knownApp;
     static BOOL CALLBACK collect(HWND window, LPARAM param) {
         auto &items = *reinterpret_cast<std::vector<HWND> *>(param);
         if (IsWindowVisible(window)) items.push_back(window);
@@ -71,6 +77,14 @@ public:
         EnumWindows(collect, reinterpret_cast<LPARAM>(&items));
         return items;
     }
+    std::string windowTitle(Id window) const {
+        wchar_t title[1025]{};
+        const int size = GetWindowTextW(window, title, 1025);
+        if (size <= 0 || size == 1024) return {};
+        char buffer[4096]{};
+        const int used = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, title, size, buffer, 4096, nullptr, nullptr);
+        return used > 0 ? std::string(buffer, used) : std::string{};
+    }
     Frame agent(Id window, unsigned long testPid) {
         if (!IsWindowVisible(window) || IsIconic(window)) return {};
         if (testPid) {
@@ -82,7 +96,9 @@ public:
         if (testPid) {
             if (pid != testPid) return {};
         } else if (window != known || pid != knownPid) {
-            if (!matchesProcess(pid)) return {};
+            const auto kind = clientForProcess(pid);
+            if (kind.empty()) return {};
+            knownApp = kind;
             known = window;
             knownPid = pid;
         }
@@ -95,7 +111,10 @@ public:
             r.right <= r.left || r.bottom <= r.top) {
             if (!GetWindowRect(window, &r)) return {};
         }
-        return {int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top), pid, false};
+        Frame f{int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top), pid, false};
+        f.app = testPid ? "codex" : knownApp;
+        f.window = std::to_string(reinterpret_cast<UINT_PTR>(window));
+        return f;
     }
 };
 

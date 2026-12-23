@@ -22,3 +22,8 @@ connection.json.new
 *.dmg
 *.zip
 *.app/
+bridge.json
+bridge.json.new
+follow.json
+follow.json.*.tmp
+*.vsix

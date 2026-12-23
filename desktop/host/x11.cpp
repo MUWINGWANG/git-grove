@@ -4,7 +4,7 @@
 #include <poll.h>
 #include "tracker.h"
 
-// Query visible X11/XWayland clients, without reading their titles in normal use.
+// Only the selected client supplies a title to the local desktop process.
 // A window can disappear between any two X requests. Ignore that protocol race.
 static int vanished(Display *, XErrorEvent *) { return 0; }
 
@@ -43,13 +43,13 @@ class XDesktop {
         if (data) XFree(data);
         return result;
     }
-    bool matchesClass(Window w) const {
+    std::string appClass(Window w) const {
         const auto value = text(w, XA_WM_CLASS);
         const size_t sep = value.find('\0');
-        if (sep == std::string::npos) return false;
+        if (sep == std::string::npos) return {};
         const std::string name = value.substr(0, sep);
         const std::string cls = value.substr(sep + 1, value.find('\0', sep + 1) - sep - 1);
-        return agentName(cls) || ((cls == "Electron" || cls == "electron") && agentName(name));
+        return agentKind(cls == "Electron" || cls == "electron" ? name : cls);
     }
     Window parentOf(Window w) const {
         Window desktopRoot = None, outer = None, *children = nullptr;
@@ -111,16 +111,21 @@ public:
         std::reverse(result.begin(), result.end());
         return result;
     }
+    std::string windowTitle(Id w) const {
+        const auto result = text(w, title);
+        return result.empty() ? text(w, XA_WM_NAME) : result;
+    }
     Frame agent(Id w, unsigned long testPid) const {
         if (!w || w == root) return {};
-        if (!testPid && !matchesClass(w)) return {};
+        const auto kind = testPid ? std::string("codex") : appClass(w);
+        if (kind.empty()) return {};
         const auto pids = words(w, process, XA_CARDINAL, 1);
         if (pids.empty() || !pids[0]) return {};
         if (testPid) {
             if (pids[0] != testPid) return {};
             auto name = text(w, title);
             if (name.empty()) name = text(w, XA_WM_NAME);
-            if (name != "Git Grove Test Agent") return {};
+            if (name.find("Git Grove Test Agent") != 0) return {};
         }
         const auto types = words(w, type, XA_ATOM, 16);
         if (!types.empty() && std::find(types.begin(), types.end(), normal) == types.end()) return {};
@@ -153,6 +158,8 @@ public:
             f.y -= int(margins[2]);
             f.height += int(margins[2] + margins[3]);
         }
+        f.app = kind;
+        f.window = std::to_string(w);
         return f;
     }
 };

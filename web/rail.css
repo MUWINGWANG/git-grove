@@ -187,3 +187,16 @@ html[data-grove][data-web-dock] main.inspect .details,html[data-grove][data-web-
   [data-grove=list] .hover-card .preview-by time{display:block}
   [data-grove=list] .hover-card footer{gap:1px;padding:1px 4px;overflow-wrap:anywhere}
 }
+/* A retry must never paint an error paragraph over a 38 px graph. */
+[data-grove=line] #notice{display:none!important}
+[data-grove] #sprig:is([data-retrying],[data-manual]){position:relative}
+[data-grove] #manualContext{flex:none;margin-left:auto;background:var(--active);color:var(--deep);padding:0 5px;font-size:11px;border-radius:6px;height:19px}
+[data-grove] #manualContext:hover{background:var(--hover)}
+[data-grove=line] #sprig[data-manual]:not([data-retrying])::after{content:"";position:absolute;right:3px;top:6px;width:5px;height:5px;border-radius:50%;border:1px solid var(--g2);background:var(--wash)}
+[data-grove] #sprig[data-retrying]::after{content:"";position:absolute;right:3px;top:6px;width:6px;height:6px;border-radius:50%;background:var(--g2);box-shadow:0 0 0 1.5px var(--wash)}
+#followOptions{border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:4px}
+#actions #followAgent{justify-content:space-between}
+#followAgent::after{content:"";width:21px;height:13px;flex:none;border-radius:8px;background:radial-gradient(circle at 6.5px 50%,#fff 4px,transparent 5px),var(--muted)}
+#followAgent[aria-pressed=true]::after{background:radial-gradient(circle at calc(100% - 6.5px) 50%,#fff 4px,transparent 5px),var(--deep)}
+#contextStatus{font-size:11px;color:var(--muted);padding:0 12px 4px}
+#actions #bindContext,#actions #titleAccess{color:var(--deep);white-space:normal;text-align:left;line-height:1.35}

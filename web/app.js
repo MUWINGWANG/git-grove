@@ -13,7 +13,7 @@ if(uiLocale==='en-US'){
  }
  for(const el of document.querySelectorAll('[data-en]'))el.textContent=el.dataset.en
 }
-const ui={projects:[],repo:'',data:null,mode:'both',left:'',base:'',selected:'',detail:null,
+const ui={projects:[],repo:'',focused:false,contextPending:false,data:null,mode:'both',left:'',base:'',selected:'',detail:null,
   view:[],layout:[],labels:new Map(),lookup:new Map(),page:0,request:0,picked:0,preview:0,
   choice:'',currentFile:0,openGroups:new Set(),paused:false,liveError:false,loading:false}
 const main=document.querySelector('main')
@@ -110,11 +110,11 @@ const diagnostics=new Map([
  ['差异超过 2 MB，请在编辑器中查看该文件。','Diff exceeds 2 MB. Open the file in an editor.']
 ])
 const diagnostic=message=>uiLocale==='en-US'?(diagnostics.get(message)||message):message
-async function api(op,args={}){
+async function api(op,args={},signal){
  if(window.grove){const r=await window.grove.request({op,repo:ui.repo,...args});if(r.error)throw Error(diagnostic(r.error));return r}
  let res
  try{
-   res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Grove':browserToken},
+   res=await fetch('/api',{method:'POST',signal,headers:{'Content-Type':'application/json','X-Grove':browserToken},
       body:JSON.stringify({op,repo:ui.repo,...args})})
  }catch{throw Error(labelFor('本地服务暂未连接，稍后将自动重试。','Local server unavailable. Retrying shortly.'))}
  if(res.status===403){if(document.querySelector('meta[name=grove]').content)location.reload();throw Error(labelFor('请在 Git Grove 中重新复制本机链接打开。','Copy a fresh local link from Git Grove and open it again.'))}
@@ -123,6 +123,8 @@ async function api(op,args={}){
  return result
 }
 function syncLamp(){
+ $('sprig')?.toggleAttribute('data-retrying',ui.liveError)
+ $('sprig')?.setAttribute('aria-busy',String(ui.liveError))
  $('live').className='bare'+(ui.liveError?' error':ui.paused?' off':'')
  $('liveText').textContent=ui.liveError?labelFor('等待重连','Reconnecting'):ui.paused?labelFor('已暂停','Paused'):labelFor('自动刷新','Auto-refresh')
  $('live').title=(ui.paused?labelFor('恢复','Resume '):labelFor('暂停','Pause '))+labelFor('自动刷新 · 只检查本地记录，不连接远端','automatic refresh · local history only')
@@ -160,7 +162,8 @@ function renderTabs(){
  $('common').title=d.common?labelFor('查看共同祖先 ','View merge base ')+short(d.common):labelFor('当前可用历史没有共同祖先','No common ancestor in the available history')
  const lr=!remote(d.left.ref)&&remote(d.base.ref),both=d.base.id && d.left.ref!==d.base.ref
  const tracking=lr && (d.left.upstream===d.base.ref||'origin/'+name(d.left.ref)===name(d.base.ref))
- const tabs=[['both',labelFor('对比历史','Both'),null,labelFor('当前两条分支及其全部祖先','Both branches and their ancestors')]]
+ const tabs=[['both',d.base.id?labelFor('对比历史','Both'):labelFor('当前分支','Branch'),null,
+   d.base.id?labelFor('当前两条分支及其全部祖先','Both branches and their ancestors'):labelFor('仅查看此分支的提交','Show this branch and its ancestors')]]
  if(both){
    tabs.push(['left',tracking?labelFor('仅本地','Local'):labelFor('仅左侧','Left'),d.ahead,labelFor('仅在 '+name(d.left.ref)+' 中的提交'+(tracking?'，对比分支尚未包含这些提交':''),'Commits unique to '+name(d.left.ref))])
    tabs.push(['right',tracking?labelFor('仅远端','Remote'):labelFor('仅右侧','Right'),d.behind,labelFor('仅在 '+name(d.base.ref)+' 中的提交','Commits unique to '+name(d.base.ref))])
@@ -211,7 +214,7 @@ const liveHistory=(()=>{
      heartbeat()
      const res=await fetch('/api',{method:'POST',signal:session.signal,
        headers:{'Content-Type':'application/json','X-Grove':browserToken},
-       body:JSON.stringify({op:'watch',repo:ui.repo})})
+       body:JSON.stringify({op:'watch',repo:ui.repo,ref:ui.focused?ui.left:undefined})})
      if(!res.ok||!res.body){changed();return}
      const reader=res.body.getReader(),decoder=new TextDecoder()
      let text=''
@@ -248,7 +251,7 @@ const liveHistory=(()=>{
    if(stream||reconnectTimer)return
    if(window.grove||!browserToken){changed();schedule(3000);return}
    // A slow watch setup must never block opening a repository.
-   checkTimer=setTimeout(()=>{changed();schedule(3000)},250)
+   checkTimer=setTimeout(()=>{changed();schedule(3000)},ui.focused?65:250)
    connect()
  }
  function select(){
@@ -258,20 +261,55 @@ const liveHistory=(()=>{
  }
  return {stop,resume,select,readStarted,readFinished,flush}
 })()
-async function refresh(force=false,append=false){
- if(!ui.repo)return initialize()
+let readingHistory,verifyTimer
+function cancelRead(){
+ clearTimeout(verifyTimer)
+ ++ui.request
+ readingHistory?.abort()
+ readingHistory=null
+ ui.loading=false
+ $('refresh').classList.remove('busy')
+}
+function presentHistory(d,first,append=false){
+   ui.data=d
+   ui.layout=displayGraph(d.commits,d.left.id,d.base.id,!!(d.ahead&&d.behind))
+   ui.lookup=new Map(d.commits.map((c,i)=>[c.id,i]))
+   setLabels();renderTabs()
+   if(first)$('timeline').scrollTop=0
+   filterRows(first,append)
+   window.grovePreview?.resume()
+}
+async function refresh(force=false,append=false,verify=false){
+ if(!ui.repo)return ui.contextPending?openChoices('projects'):initialize()
  if(!force && (window.groveHidden||ui.loading||ui.paused||document.hidden||document.querySelector('dialog[open]')))return
  liveHistory.readStarted()
  const request=++ui.request
+ readingHistory?.abort()
+ const controller=readingHistory=new AbortController()
+ // Bound the wait for both response headers and the body. A cold first
+ // traversal can need longer on the second try. Never pile reads up.
+ const deadline=setTimeout(()=>controller.abort(),ui.liveError||append?32000:12000)
  ui.loading=true
  $('refresh').classList.add('busy');$('more').disabled=true
  const previous=ui.data
+ // Do not delay normal reads or cancel the authoritative request. On slow
+ // opens only, make a short, verifiable prefix available while Git orders
+ // the full graph. A subsequent chat switch aborts both requests.
+ const preview=!previous&&ui.focused&&!append&&ui.mode!=='all'?setTimeout(async()=>{
+   try{
+     const d=await api('prefix',{left:ui.left},controller.signal)
+     if(request!==ui.request||controller.signal.aborted||!ui.loading||ui.data||!d.partial)return
+     presentHistory(d,true)
+   }catch{} // A missing or unborn branch is handled by the complete read.
+ },380):null
  try{
-   let d=await api('history',{left:ui.left,base:ui.base,all:ui.mode==='all',
-     incremental:!force&&!append,known:!force?previous?.version:'',offset:append?previous.commits.length:0,version:previous?.version})
+   let d=await api('history',{left:ui.left,base:ui.base,all:ui.mode==='all',focused:ui.focused,quick:!force&&!verify&&!ui.liveError,
+     incremental:!force&&!append,known:!force?previous?.version:'',offset:append?previous.commits.length:0,version:previous?.version},controller.signal)
    if(request!==ui.request)return
    if(d.reload)return refresh(true)
    updated()
+   clearTimeout(verifyTimer)
+   if(d.provisional)verifyTimer=setTimeout(()=>refresh(false,false,true),650)
    if(d.unchanged)return
    if(previous&&previous.version!==d.version&&ui.pathIDs)clearPath()
    if(d.prepend){
@@ -279,45 +317,66 @@ async function refresh(force=false,append=false){
      const keep=previous.more?previous.commits.length:Math.max(1500,previous.commits.length)
      d.more=previous.more||previous.commits.length>=keep
      d.commits=d.commits.concat(previous.commits.slice(0,keep-1))
+   }else if(previous?.provisional&&d.left.id===previous.left.id&&d.left.ref===previous.left.ref&&
+      d.commits.length&&previous.commits.length>d.commits.length&&
+      d.commits.every((c,i)=>c.id===previous.commits[i].id&&String(c.parents)===String(previous.commits[i].parents))){
+     d.commits=previous.commits;d.more=previous.more
    }else if(append)d={...previous,more:d.more,commits:previous.commits.concat(d.commits)}
    else if(d.version===previous?.version && previous.commits.length>d.commits.length)d=previous
-   if(ui.left && d.left.ref!==ui.left)ui.left=''
+   if(ui.left && d.left.ref!==ui.left&&!ui.focused)ui.left=''
    if(ui.base && d.base.ref!==ui.base)ui.base=''
    if(!d.base.id||d.base.ref===d.left.ref)if(ui.mode!=='all')ui.mode='both'
-   ui.data=d
-   ui.layout=displayGraph(d.commits,d.left.id,d.base.id,!!(d.ahead&&d.behind))
-   ui.lookup=new Map(d.commits.map((c,i)=>[c.id,i]))
-   setLabels();renderTabs()
-   if(!append&&!previous)$('timeline').scrollTop=0
-   filterRows(!append&&!previous,append)
-   window.grovePreview?.resume()
+   presentHistory(d,!append&&!previous&&!ui.data?.partial,append)
    if(!append&&ui.selected&&requireDetail()&&ui.detail?.id===ui.selected&&previous?.version!==d.version)showDetail(ui.selected,ui.detail.parent,ui.detail.range)
  }catch(e){
    if(request!==ui.request)return
    ui.liveError=true;syncLamp()
-   if(!previous){$('rows').style.height='auto';$('rows').innerHTML=blank(e.message,'refresh');$('loaded').textContent=labelFor('读取失败，点击顶部刷新重试','Unable to load. Refresh to try again.')}
-   else toast(e.message)
+   const rail=!!document.documentElement.dataset.grove
+   if(!ui.data){
+     $('rows').style.height='auto'
+     $('rows').innerHTML=blank(rail?labelFor('正在重试…','Retrying…'):e.message,'refresh')
+     $('loaded').textContent=labelFor('读取失败，点击顶部刷新重试','Unable to load. Refresh to try again.')
+   }else if(!rail)toast(e.message)
  }finally{
+   clearTimeout(deadline);clearTimeout(preview)
+   if(preview)controller.abort()
    if(request===ui.request){
+     readingHistory=null
      ui.loading=false;$('refresh').classList.remove('busy');$('more').disabled=false
      liveHistory.readFinished(ui.liveError)
    }
  }
 }
-function chooseProject(id){
+function resetProject(){
+ liveHistory.stop()
+ cancelRead()
  window.grovePreview?.unpin()
- const p=ui.projects.find(x=>x.id===id)
- if(!p)return
- ++ui.request;ui.loading=false;ui.liveError=false;syncLamp()
- ui.repo=id;ui.data=null;ui.view=[];ui.mode='both';ui.left='';ui.base=''
+ window.grovePreview?.cancelReads()
+ ui.preview++;ui.liveError=false;syncLamp()
+ ui.repo='';ui.followed=false;ui.data=null;ui.view=[];ui.mode='both';ui.left='';ui.base='';ui.focused=false
  ui.layout=[];ui.lookup.clear();ui.labels.clear()
- $('repoName').textContent=p.name;$('repo').title=p.path+labelFor(' · 切换项目 (',' · Switch project (')+key+' K)'
- document.title=p.name+' · Git Grove'
- save('repo',id);main.classList.remove('inspect');resetDetail()
+ main.classList.remove('inspect');resetDetail()
  $('query').value='';$('queryBar').hidden=true;clearPath()
  $('tabs').innerHTML='';$('common').hidden=true;$('base').innerHTML='';$('left').innerHTML=''
- $('rows').style.height='auto';$('rows').innerHTML=blank(labelFor('正在读取提交历史…','Loading commit history…'),'refresh')
- $('more').hidden=true;$('loaded').textContent=labelFor('正在读取…','Loading…')
+ $('range').hidden=true;$('more').hidden=true;$('notice').hidden=true
+ $('rows').style.height='auto';$('timeline').scrollTop=0
+ $('timeline').removeAttribute('aria-activedescendant')
+ $('branchBar')?.replaceChildren()
+ const counts=document.querySelector('.rail-counts')
+ if(counts)counts.hidden=true
+}
+function chooseProject(id,{focused=false,branch=''}={}){
+ const p=ui.projects.find(x=>x.id===id)
+ if(!p)return
+ resetProject()
+ ui.contextPending=false
+ ui.repo=id;ui.followed=focused;ui.left=branch
+ ui.focused=focused||$('manualContext')?.hidden===false
+ $('repoName').textContent=p.name;$('repo').title=p.path+labelFor(' · 切换项目 (',' · Switch project (')+key+' K)'
+ document.title=p.name+' · Git Grove'
+ if(!focused)save('repo',id)
+ $('rows').innerHTML=blank(labelFor('正在读取提交历史…','Loading commit history…'),'refresh')
+ $('loaded').textContent=labelFor('正在读取…','Loading…')
  liveHistory.select()
 }
 async function initialize(){
@@ -325,16 +384,16 @@ async function initialize(){
   const requested=new URLSearchParams(location.search).get('repo')||read('repo')
   if(requested){
     const result=await api('project',{repo:requested}).catch(()=>null)
-    if(ui.repo)return
+    if(ui.repo||ui.contextPending)return
     if(result?.project){ui.projects=[{...result.project,group:''}];chooseProject(requested);return}
   }
   const projects=await api('projects')
-  if(ui.repo)return
+  if(ui.repo||ui.contextPending)return
   ui.projects=projects.projects
   const pick=ui.projects.find(p=>p.id===requested)||ui.projects.find(p=>p.id===read('repo'))||ui.projects.find(p=>!p.group)
   if(pick)chooseProject(pick.id)
   else{$('loaded').textContent=labelFor('没有已添加的项目','No projects');$('rows').innerHTML=blank(labelFor('从左上角添加本地 Git 仓库','Add a local Git repository using the project menu'),'folder');openChoices('projects')}
- }catch(e){$('loaded').textContent=labelFor('读取项目失败','Unable to load projects');$('rows').innerHTML=blank(e.message);ui.liveError=true;syncLamp()}
+ }catch(e){if(ui.repo||ui.contextPending)return;$('loaded').textContent=labelFor('读取项目失败','Unable to load projects');$('rows').innerHTML=blank(e.message);ui.liveError=true;syncLamp()}
 }
 
 let height=43
@@ -364,7 +423,7 @@ function filterRows(first=false,append=false) {
  $('loaded').textContent=(query||mask?labelFor('匹配 ','Matches ')+fmt(size)+labelFor(' 条 · ',' · '):'')+labelFor('已载入 ','Loaded ')+fmt(d.commits.length)+labelFor(' 条提交',d.commits.length===1?' commit':' commits')
  $('more').hidden=!d.more
  if(!size){
-   $('rows').innerHTML=blank(!d.commits.length?labelFor('这个仓库还没有提交','This repository has no commits'):d.more?labelFor('已载入的历史中没有匹配项，可继续加载','No matches yet. Load older commits to search further.'):labelFor('没有符合条件的提交','No matching commits'),query?'search':'commit')
+   $('rows').innerHTML=blank(d.missing?labelFor('此分支已不存在，请重新选择。','Branch unavailable. Choose another branch.'):!d.commits.length?labelFor('这个仓库还没有提交','This repository has no commits'):d.more?labelFor('已载入的历史中没有匹配项，可继续加载','No matches yet. Load older commits to search further.'):labelFor('没有符合条件的提交','No matching commits'),query?'search':'commit')
    if(window.grovePreview&&main.classList.contains('inspect'))$('back').click()
    resetDetail();return
  }
@@ -406,7 +465,7 @@ function draw(){
      path+='<path d="'+p+'" stroke="'+colors[col]+'" fill="none" stroke-width="'+(rail?1:2.1)+'"/>'
    }
    const color=colors[g.color],cx=pos(hideLines?0:g.lane)
-   const merge=c.parents.length>1,head=c.id===d.head.id
+   const merge=c.parents.length>1,head=c.id===(ui.focused&&!d.all?d.left.id:d.head.id)
    if(rail){
      const circle=(r,fill,stroke='none',weight=0)=>'<circle cx="'+cx+'" cy="'+mid+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+weight+'"/>'
      const paper='var(--row-bg)'
@@ -429,7 +488,7 @@ function draw(){
      '<svg class="glyph" aria-hidden="true">'+path+'</svg>'
    if(thin){
      // Usual comparison view shows only its two tips. All references remain in the preview.
-     const tip=refs.find(r=>r.ref===d.head.ref||r.ref===d.left.ref||r.ref===d.base.ref)|| (d.all?refs[0]:null)
+     const tip=refs.find(r=>(!ui.focused&&r.ref===d.head.ref)||r.ref===d.left.ref||r.ref===d.base.ref)|| (d.all?refs[0]:null)
      html+='<div class="rail-copy"><span dir="auto" class="rail-title">'+esc(c.s||labelFor('无标题','Untitled'))+'</span>'+(tip?railTag(tip):'')+'</div>'
    }else if(!compact){
      const label=ref===d.left.ref?'left':ref===d.base.ref?'right':ref?.startsWith('refs/tags/')?'tag':''
@@ -448,7 +507,12 @@ function draw(){
 }
 let frame
 function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
-$('timeline').onscroll=redraw
+$('timeline').onscroll=()=>{
+ redraw()
+ const el=$('timeline')
+ if(ui.focused&&ui.data?.more&&!ui.loading&&!ui.liveError&&el.scrollTop>0&&
+    el.scrollHeight-el.scrollTop-el.clientHeight<height*15&&!$('query').value&&!ui.pathIDs)refresh(true,true)
+}
 new ResizeObserver(redraw).observe($('timeline'))
 function select(id){
  if(!id)return
@@ -528,7 +592,7 @@ $('handle').onpointerdown=e=>{
 function switchRefs(l,r){
  if(window.grovePreview&&main.classList.contains('inspect'))$('back').click()
  window.grovePreview?.close()
- ui.left=l;ui.base=r
+ ui.focused=false;ui.left=l;ui.base=r
  ui.mode='both';ui.data=null;ui.view=[]
  $('query').value='';$('queryBar').hidden=true;clearPath()
  $('rows').style.height='auto';$('rows').innerHTML=blank(labelFor('正在比较分支…','Comparing branches…'),'branch')
@@ -765,7 +829,7 @@ document.addEventListener('keydown',e=>{
 window.groveVisibilityChanged=liveHistory.resume
 document.addEventListener('visibilitychange',liveHistory.resume)
 document.addEventListener('close',liveHistory.flush,true)
-window.addEventListener('pagehide',liveHistory.stop)
+window.addEventListener('pagehide',()=>{liveHistory.stop();cancelRead();window.grovePreview?.cancelReads()})
 window.addEventListener('pageshow',liveHistory.resume)
 if(window.grove){
  $('browser').hidden=false;$('browser').innerHTML=icon('browser')
@@ -774,4 +838,8 @@ if(window.grove){
   catch(e){toast(labelFor('启动本地浏览器模式失败','Could not open browser mode.'))}
  }
 }
-initialize()
+// Give the native foreground match one frame before opening the saved
+// project. Waiting for a full inventory would delay the first useful graph.
+if(window.groveRail||window.webkit?.messageHandlers?.gitGrove){
+ setTimeout(()=>{if(!ui.repo&&!ui.contextPending)initialize()},140)
+}else initialize()

@@ -5,6 +5,9 @@ const {createInterface}=require('node:readline')
 const fs=require('node:fs')
 const path=require('node:path')
 const {fit,floating,drop,layout,shape,overlaps}=require('./space')
+const {agentProject,agentRoots,enableBridge}=require('./core/server')
+const {createFollower}=require('./core/follow')
+const {createLookup}=require('./core/agent-sources')
 const states=['auto','left','right','free']
 const rect=r=>[r.x,r.y,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0
 function logical(r){
@@ -26,6 +29,18 @@ function attach(win,testing,t,fixture){
   let picking=false,initial=true,blurTimer,settleTimer,corrected='',clip=[]
   const screens=()=>screen.getAllDisplays().map(d=>d.workArea)
   const send=data=>{if(ready&&!closed)win.webContents.send('grove:placement',data)}
+  let context,terminal=false,terminalSelected=false
+  const home=app.getPath('userData')
+  const folder=path.join(home,'projects')
+  const follower=createFollower({folder,project:agentProject,
+    lookup:createLookup({...(testing?{home,userData:home}:{}),projects:agentRoots}),
+    emit(value){
+      context=value
+      terminalSelected=value.kind==='chat'&&['codex','claude-code'].includes(value.source)
+      send({context})
+      if(terminal)draw()
+    }})
+  const stopBridge=testing?()=>{}:enableBridge(folder,event=>follower.report(event))
   const explain=()=>t('Leave space beside the agent window.','请在 Agent 窗口旁留出空间。')
   function hide(){
     if(!hidden) {hidden=true;send({active:false});win.hide()}
@@ -33,6 +48,7 @@ function attach(win,testing,t,fixture){
   }
   function draw(){
     if(closed||!ready||!measured||drag)return
+    if(terminal&&!terminalSelected&&dock!=='free'&&!picking&&!win.isFocused())return hide()
     // Keep a first launch usable even before an agent starts. This temporary
     // float never overwrites an explicit docking preference.
     const first=!host&&!hasAgent
@@ -161,7 +177,8 @@ function attach(win,testing,t,fixture){
       // A modal temporarily replaces the details mask. Unchanged regions
       // are deduplicated by the renderer and will not be sent again on close.
       if(mode==='line'||mode==='list')regions=[]
-    }else if(msg?.ready===true){ready=true;lastState=''}
+    }else if(msg?.ready===true){ready=true;lastState='';if(context)send({context})}
+    else if(msg?.follow){follower.command(msg).catch(()=>{});return}
     else if(msg?.dock)return choose(msg.dock)
     else if(msg?.drag)return gesture(msg)
     else if(Array.isArray(msg?.detailsRegions)){
@@ -190,7 +207,14 @@ function attach(win,testing,t,fixture){
     child.on('error',error=>{if(testing)console.error('Host tracker error',error.code)})
     createInterface({input:child.stdout}).on('line',line=>{
       if(closed||child!==helper)return
-      try{host=logical(JSON.parse(line))}catch{return}
+      let frame
+      try{frame=JSON.parse(line);host=logical(frame)}catch{return}
+      const title=Buffer.from(frame?.label||'','hex').toString('utf8')
+      terminal=frame?.app==='terminal'
+      // A click on our own menu must not discard its current binding.
+      if((host?.active||!win.isFocused())&&(!testing||title.startsWith('Git Grove Test Agent · '))){
+        Promise.resolve(follower.focus(host?.active?{app:frame.app,window:frame.window,pid:frame.pid,title}:null)).catch(()=>{})
+      }
       if(host)hasAgent=true
       if(host?.active)cancelBlur()
       measured=true
@@ -199,7 +223,7 @@ function attach(win,testing,t,fixture){
     child.on('close',(code,signal)=>{
       if(closed||child!==helper)return
       if(testing)console.error('Host tracker stopped',code,signal)
-      measured=true;host=null
+      measured=true;host=null;follower.focus(null)
       draw()
       watchdog=setTimeout(watch,4000)
     })
@@ -218,7 +242,7 @@ function attach(win,testing,t,fixture){
   }
   function shutdown(){
     if(closed)return
-    closed=true
+    closed=true;stopBridge();follower.close()
     clearTimeout(watchdog);clearTimeout(closePreview);clearTimeout(settleTimer);cancelBlur()
     ipcMain.removeListener('grove:panel',receive)
     for(const event of changes)screen.removeListener(event,draw)

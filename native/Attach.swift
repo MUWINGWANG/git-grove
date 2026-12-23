@@ -494,7 +494,7 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var panel:Panel!
     var web:Surface!
     var timer:Timer?
-    private var lastWindowCheck:TimeInterval=0
+    private var lastWindowCheck:TimeInterval=0, recentClick:TimeInterval = -1
     private var movingHost=false
     var mode="line", ready=false, hovering=false, visible=false
     var retry=0
@@ -518,7 +518,86 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var pointer=RailPointer()
     var pendingClose:DispatchWorkItem?
     var shotPath=ProcessInfo.processInfo.environment["GROVE_CHECK_SHOT"]
-    let targets:Set<String>=["com.openai.codex","com.openai.chat","com.anthropic.claudefordesktop"]
+    let clients:[String:String]=[
+        "com.openai.codex":"codex","com.openai.chat":"chatgpt","com.openai.chatgpt":"chatgpt",
+        "com.anthropic.claudefordesktop":"claude","com.anthropic.claude":"claude",
+        "com.todesktop.230313mzl4w4u92":"cursor","com.microsoft.vscode":"vscode",
+        "com.microsoft.vscodeinsiders":"vscode","com.exafunction.windsurf":"windsurf",
+        "com.google.antigravity":"antigravity","com.trae.app":"trae","dev.zed.zed":"zed",
+        "com.apple.terminal":"terminal","com.googlecode.iterm2":"terminal","com.mitchellh.ghostty":"terminal",
+        "dev.warp.warp-stable":"terminal","com.github.wez.wezterm":"terminal","net.kovidgoyal.kitty":"terminal"
+    ]
+    func client(_ identifier:String?)->String?{clients[(identifier ?? "").lowercased()]}
+    var lastHost="",lastTitle="",terminalSelected=false,followEnabled=true
+    var input=Data()
+    var titleAllowed=false,accessibilityAllowed=false
+    var checkedAccess:TimeInterval = -30
+    // Only the private pipe to the local parent receives window metadata.
+    // Never send the title to the web view or to the service's HTTP API.
+    func report(_ object:[String:Any]){
+        guard !check,let bytes=try? JSONSerialization.data(withJSONObject:object),bytes.count<32768 else{return}
+        FileHandle.standardOutput.write(bytes+Data([10]))
+    }
+    func readHostData(_ bytes:Data){
+        input.append(bytes)
+        while let end=input.firstIndex(of:10){
+            let line=Data(input.prefix(upTo:end))
+            input.removeSubrange(...end)
+            if let value=try? JSONSerialization.jsonObject(with:line) as? [String:Any] {
+                if value["enabled"] as? Bool != nil {
+                    if let next=value["enabled"] as? Bool,followEnabled != next{
+                        followEnabled=next
+                        lastHost="";lastTitle=""
+                    }
+                    terminalSelected=(value["source"] as? String=="claude-code" || value["source"] as? String=="codex") && value["kind"] as? String=="chat"
+                    web.callAsyncJavaScript("window.railContext?.(context)",arguments:["context":value],in:nil,in:.page,completionHandler:nil)
+                    track()
+                }
+            }else if let id=String(data:line,encoding:.utf8),id.count==24,id.allSatisfy({$0.isHexDigit}){
+                js("window.switchGroveProject?.('\(id)')")
+            }
+        }
+        if input.count>65536 {input.removeAll()}
+    }
+    func accessibleTitle(_ pid:pid_t)->String? {
+        guard accessibilityAllowed else{return nil}
+        let owner=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(owner,0.035)
+        var value:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(owner,kAXFocusedWindowAttribute as CFString,&value) == .success,
+            let ref=value,CFGetTypeID(ref)==AXUIElementGetTypeID() else{return nil}
+        let window=ref as! AXUIElement
+        AXUIElementSetMessagingTimeout(window,0.035)
+        var title:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window,kAXTitleAttribute as CFString,&title) == .success else{return nil}
+        return title as? String
+    }
+    func updateHost(_ host:String,_ owner:pid_t,_ item:[String:Any]){
+        guard !check else{return}
+        let now=ProcessInfo.processInfo.systemUptime
+        if followEnabled && now-checkedAccess>=15 {
+            titleAllowed=CGPreflightScreenCaptureAccess()
+            accessibilityAllowed=AXIsProcessTrusted()
+            checkedAccess=now
+        }
+        let number=(item[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? "0"
+        let window=host+"-"+String(owner)+"-"+number
+        var title=followEnabled ? String(((item[kCGWindowName as String] as? String) ?? accessibleTitle(owner) ?? "").prefix(1024)) : ""
+        if host=="terminal" && title.rangeOfCharacter(from:CharacterSet(charactersIn:"✳✻✽✶✢✴")) == nil && !title.localizedCaseInsensitiveContains("Claude Code") && !title.localizedCaseInsensitiveContains("Codex") {
+            title=""
+        }
+        if lastHost==window && lastTitle==title{return}
+        if host=="terminal"{terminalSelected=false}
+        lastHost=window
+        lastTitle=title
+        report(["app":host,"window":number,"pid":Int(owner),"title":title,
+                "permission":titleAllowed || accessibilityAllowed || !title.isEmpty])
+    }
+    func inactiveHost(){
+        guard !lastHost.isEmpty else{return}
+        lastHost="";lastTitle=""
+        report(["active":false])
+    }
     let check=CommandLine.arguments.contains("--check")
     let url:URL
     init(url:URL){self.url=url;super.init()}
@@ -577,7 +656,12 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             // every window on every tick when the desktop is stationary.
             let moving=NSEvent.pressedMouseButtons & 1 != 0
             let now=ProcessInfo.processInfo.systemUptime
-            if moving || self.movingHost || now-self.lastWindowCheck>=0.24 {
+            if moving {self.recentClick=now}
+            // Even a click shorter than one timer tick can switch chats.
+            // Use only the age of the latest mouse-up, never its contents.
+            let justClicked=self.visible && CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.leftMouseUp)<0.24
+            let interval=justClicked ? 0.035 : (now-self.recentClick<0.50 ? 0.075 : 0.18)
+            if moving || self.movingHost || now-self.lastWindowCheck>=interval {
                 self.lastWindowCheck=now
                 self.track()
             } else if self.visible && !self.hovering {
@@ -595,12 +679,8 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 if data.isEmpty {
                     h.readabilityHandler=nil
                     DispatchQueue.main.async{NSApp.terminate(nil)}
-                } else if let raw=String(data:data,encoding:.utf8) {
-                    for token in raw.split(separator:"\n"){
-                        if token.count==24 && token.allSatisfy({$0.isHexDigit}){
-                            DispatchQueue.main.async{self.js("window.switchGroveProject?.('\(token)')")}
-                        }
-                    }
+                } else {
+                    DispatchQueue.main.async{[weak self] in self?.readHostData(data)}
                 }
             }
         }
@@ -722,7 +802,7 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         let front=NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         let index=max(0,Int(ProcessInfo.processInfo.environment["GROVE_CHECK_ROW"] ?? "0") ?? 0)
         waitFor("!!document.querySelector('#git-row-\(index)') && innerHeight>0 && innerWidth===38"){
-            print("ready",self.ready,"agentBounds",self.visible,"agentFocused",self.targets.contains(front),"frame",self.panel.frame)
+            print("ready",self.ready,"agentBounds",self.visible,"agentFocused",self.client(front) != nil,"frame",self.panel.frame)
             // A single stationary pointer over a collapsed row must suffice.
             // No synthesized pointerover is sent to the expanded list.
             self.js("""
@@ -826,7 +906,7 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         }
     }
     func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
-        ready=true;retry=0;track()
+        ready=true;retry=0;lastHost="";lastTitle="";report(["ready":true]);track()
         // No transition through hide() when launched behind another app.
         if !visible {js("window.railActive?.(false)")}
     }
@@ -853,6 +933,16 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             return
         }
         guard let args=message.body as? [String:Any] else{return}
+        if let action=args["follow"] as? String {
+            if action=="access" && !check {
+                // Only an explicit click can open the system permission prompt.
+                _=CGRequestScreenCaptureAccess()
+                checkedAccess = -30
+                lastHost=""
+                track()
+            }else if ["on","off","bind","unbind"].contains(action){report(args)}
+            return
+        }
         if let value=args["dock"] as? String,let choice=Dock(rawValue:value){
             setDock(choice)
             return
@@ -1002,14 +1092,16 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         guard ready else{hide();return}
         if dragOrigin != nil {return}
         let foreground=NSWorkspace.shared.frontmostApplication
-        let focused=targets.contains(foreground?.bundleIdentifier ?? "")
+        let currentClient=client(foreground?.bundleIdentifier)
+        let focused=currentClient != nil
+        if !focused && foreground?.processIdentifier != ProcessInfo.processInfo.processIdentifier{inactiveHost()}
         guard focused || check || dock == .free || foreground?.processIdentifier==ProcessInfo.processInfo.processIdentifier else{showSpaceMenu(false);hide();return}
         let displays=NSScreen.screens
         guard let screen0=displays.first else{hide();return}
         let screens=displays.map{$0.visibleFrame}
         // Diagnostics render offscreen against a real Agent window without taking focus.
         let owners:Set<pid_t> = focused ? [foreground!.processIdentifier] :
-            Set(NSWorkspace.shared.runningApplications.filter{targets.contains($0.bundleIdentifier ?? "")}.map{$0.processIdentifier})
+            Set(NSWorkspace.shared.runningApplications.filter{client($0.bundleIdentifier) != nil}.map{$0.processIdentifier})
         let list=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
         var rect:CGRect?
         for item in list {
@@ -1018,10 +1110,15 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 let raw=item[kCGWindowBounds as String] as? [String:Any],
                 let b=CGRect(dictionaryRepresentation:raw as CFDictionary),
                 b.width>=315,b.height>=260 else{continue}
+            if let currentClient=currentClient{updateHost(currentClient,owner,item)}
             rect=CGRect(x:b.minX,y:screen0.frame.maxY-b.maxY,width:b.width,height:b.height)
             break
         }
+        if focused && rect==nil {inactiveHost()}
         agent=rect
+        if currentClient=="terminal" && !terminalSelected && dock != .free && !check {
+            showSpaceMenu(false);hide();return
+        }
         if dock == .free {
             mode=dock.mode(mode)
             guard let layout=Space.detached(origin:freeOrigin,screens:screens,avoiding:agent) else{

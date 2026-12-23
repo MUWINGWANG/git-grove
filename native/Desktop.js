@@ -57,6 +57,30 @@ async function main() {
     const history = await act({op:'history', repo})
     assert.equal(history.commits.length, 1)
     const id = history.commits[0].id
+    // Exercise the packaged metadata reader and warm path with an
+    // isolated chat. No real agent state or window permission is needed.
+    sampleGit('branch', 'topic/demo')
+    const storage = path.join(folder, '.codex')
+    fs.mkdirSync(storage)
+    const {DatabaseSync} = require('node:sqlite')
+    const db = new DatabaseSync(path.join(storage, 'state_5.sqlite'))
+    db.exec('CREATE TABLE threads(id TEXT, name TEXT, cwd TEXT, git_branch TEXT, archived INTEGER)')
+    db.prepare('INSERT INTO threads VALUES(?,?,?,?,0)').run('example','Demo chat',sample,'topic/demo')
+    db.close()
+    let match
+    const {createLookup} = require('../agent-sources')
+    const listener = require('../follow').createFollower({
+      folder, lookup:createLookup({home:folder}), project:require('../server').agentProject,
+      emit:value=>{match=value}, watch:false
+    })
+    await listener.focus({app:'codex',window:'example',title:'Demo chat'})
+    listener.close()
+    assert.equal(match.project.id,repo)
+    assert.equal(match.branch,'refs/heads/topic/demo')
+    const query = {op:'history',repo,focused:true,quick:true,left:match.branch}
+    assert.equal((await act(query)).commits[0].id,id)
+    assert.equal((await act(query)).provisional,true)
+    assert.equal(sampleGit('branch','--show-current'),'main')
     const details = await act({op:'details', repo, id})
     assert.equal(details.files[0].name, 'demo.txt')
     assert.match((await act({op:'file', repo, id, index:0})).patch, /Git Grove sample/)

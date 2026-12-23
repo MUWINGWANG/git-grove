@@ -8,7 +8,7 @@ const home=require('node:os').homedir()
 const config={folder:path.join(home,'.git-grove'),roots:['Projects','Code','Dev','Developer','Source','Work','Repos','workspace','GitHub','source/repos','go/src'],manualOnly:false,preferred:'',picker:null}
 function configure(options){Object.assign(config,options)}
 function extra(){return path.join(config.folder,'projects.json')}
-const {git,ensure,UserError,resolvePath,digest,history,details,fileDiff}=require('./git')
+const {git,metadata,ensure,UserError,resolvePath,digest,history,details,fileDiff}=require('./git')
 const host='127.0.0.1'
 let address,origin,started
 const token=randomBytes(32).toString('hex')
@@ -20,7 +20,7 @@ function extras(){
   return []
 }
 const active=new Map()
-let scan=null,focusSequence=0
+let scan=null,focusSequence=0,scannedAt=0
 function remember(dir,root){
   const id=digest(dir),group=root&&root!==dir?digest(root):''
   const shown=dir.startsWith(home+path.sep)?'~'+dir.slice(home.length):dir
@@ -34,6 +34,11 @@ function projectInfo(id){
 function projectList(){
   return [...active.keys()].map(projectInfo).sort((a,b)=>
     Number(b.name===config.preferred)-Number(a.name===config.preferred)||a.path.localeCompare(b.path,'zh-CN'))
+}
+async function pool(items,work){
+  const queue=Array.from(items)
+  async function next(){while(queue.length)await work(queue.shift())}
+  await Promise.all(Array.from({length:Math.min(4,queue.length)},next))
 }
 async function discover(){
   const before=new Map(active)
@@ -50,22 +55,20 @@ async function discover(){
     for(const root of await entries(home))if(fs.existsSync(path.join(root,'.git')))found.add(root)
   }
   for(const p of extras())found.add(p)
-  const clean=new Set(),mapping=new Map()
-  for(const p of found){
+  const clean=new Set(),mapping=new Map(),linked=new Set()
+  await pool(found,async p=>{
     const dir=await resolvePath(p).catch(()=>null)
-    if(!dir||clean.has(dir))continue
+    if(!dir)return
     clean.add(dir)
-    const dot=path.join(dir,'.git')
-    if(fs.lstatSync(dot,{throwIfNoEntry:false})?.isFile()){
-      const gd=await git(dir,['rev-parse','--path-format=absolute','--git-common-dir']).catch(()=>'')
-      if(gd && path.basename(gd.trim())==='.git')mapping.set(dir,path.normalize(path.dirname(gd.trim())))
-    }
-  }
-  // Include registered worktrees outside the standard development directories as well.
-  for(const root of new Set([...clean,...mapping.values()])){
-    if(mapping.has(root)||!await resolvePath(root).catch(()=>null))continue
-    if(!fs.existsSync(path.join(root,'.git','worktrees')))continue
-    const data=await git(root,['worktree','list','--porcelain','-z']).catch(()=>'')
+    if(fs.lstatSync(path.join(dir,'.git'),{throwIfNoEntry:false})?.isFile())linked.add(dir)
+  })
+  // Ask a common repository once, instead of spawning rev-parse for every
+  // sibling worktree in the picker. Bound the remaining background work.
+  const scanned=new Set()
+  async function include(root){
+    if(scanned.has(root)||!fs.existsSync(path.join(root,'.git','worktrees')))return
+    scanned.add(root)
+    const data=await git(root,['worktree','list','--porcelain','-z'],{timeout:3500}).catch(()=>'')
     for(const item of data.split('\0')){
       if(!item.startsWith('worktree '))continue
       const dir=await resolvePath(path.normalize(item.slice(9))).catch(()=>null)
@@ -74,14 +77,66 @@ async function discover(){
       if(dir!==root)mapping.set(dir,root)
     }
   }
+  await pool([...clean].filter(dir=>!linked.has(dir)),include)
+  await pool(linked,async dir=>{
+    if(mapping.has(dir))return
+    const roots=await metadata(dir).catch(()=>null)
+    if(!roots||path.basename(roots.common)!=='.git')return
+    const root=path.dirname(roots.common)
+    mapping.set(dir,root)
+    if(!scanned.has(root)&&await resolvePath(root).catch(()=>null))await include(root)
+  })
   // Keep projects activated while this scan was awaiting filesystem or Git I/O.
-  for(const [id,item] of before)if(active.get(id)===item)active.delete(id)
+  for(const [id,item] of before)if(active.get(id)===item&&!item.agent)active.delete(id)
   for(const dir of clean)remember(dir,mapping.get(dir))
+  scannedAt=Date.now()
   return projectList()
 }
 async function projects(){
+  if(!scan&&Date.now()-scannedAt<1000)return projectList()
   if(!scan)scan=discover().finally(()=>{scan=null})
   return await scan
+}
+// Native-only. A title is never treated as a file path or a Git argument.
+// Only follow known projects, their registered worktrees and configured roots.
+function known(dir){
+  if(active.has(digest(dir))||extras().includes(dir))return true
+  return !config.manualOnly&&config.roots.some(root=>{
+    const rel=path.relative(path.resolve(home,root),dir)
+    return rel!=='..'&&!rel.startsWith('..'+path.sep)&&!path.isAbsolute(rel)
+  })
+}
+async function agentRoots(){
+  if(!active.size||!scannedAt||Date.now()-scannedAt>60000)await projects()
+  return [...active.values()].map(item=>item.dir)
+}
+async function agentProject({repo,cwd}){
+  let dir
+  if(repo){
+    if(!active.has(repo))await projects()
+    dir=await projectDir(repo)
+  }else{
+    ensure(require('./agent-sources').local(cwd))
+    dir=path.resolve(cwd)
+    ensure((await fsp.stat(dir)).isDirectory())
+    for(let depth=0;depth<24&&!fs.existsSync(path.join(dir,'.git'));depth++){
+      if(dir===home||dir===path.dirname(dir))return null
+      dir=path.dirname(dir)
+    }
+    dir=await resolvePath(dir)
+  }
+  const {common,worktree}=await metadata(dir)
+  const root=path.basename(common)==='.git'?path.dirname(common):''
+  const linked=common!==worktree&&!!root
+  if(!known(dir)){
+    if(!linked||!known(root))return null
+    // Do not trust an arbitrary .git file that points into a known checkout.
+    const back=await fsp.readFile(path.join(worktree,'gitdir'),'utf8')
+    ensure(await fsp.realpath(back.trimEnd())===path.join(dir,'.git'))
+  }
+  const id=remember(dir,root)
+  active.get(id).agent=true
+  return {project:projectInfo(id),linked}
 }
 let choosing=false
 async function pick(){
@@ -101,8 +156,9 @@ async function projectDir(repo){
   ensure(await resolvePath(dir)===dir,'项目已移动，请重新选择。')
   return dir
 }
-async function act(q){
+async function act(q,signal){
   ensure(q && typeof q==='object')
+  if(q.op==='followStatus'&&config.followStatus)return config.followStatus()
   if(q.op==='projects')return {projects:await projects()}
   if(q.op==='add'||q.op==='focus'){
     const sequence=q.op==='focus'?++focusSequence:0
@@ -134,12 +190,37 @@ async function act(q){
   const dir=await projectDir(q.repo)
   if(q.op==='project')return {project:projectInfo(q.repo)}
   if(q.op==='path')return require('./git').byPath(dir,q)
-  if(q.op==='history')return history(dir,q)
+  if(q.op==='history')return history(dir,q,signal)
+  if(q.op==='prefix')return require('./git').prefix(dir,q,signal)
   if(q.op==='details')return details(dir,q)
   if(q.op==='file')return fileDiff(dir,q)
   throw new UserError('未知请求。')
 }
-const assets=new Map([['/rail','index.html'],['/rail.css','rail.css'],['/rail.js','rail.js'],['/hover.js','hover.js'],['/','index.html'],['/app.js','app.js'],['/graph.js','graph.js'],['/style.css','style.css'],['/grove.svg','grove.svg']])
+let bridge
+function enableBridge(folder,report){
+  const key=randomBytes(32).toString('hex')
+  const file=path.join(folder,'bridge.json')
+  fs.mkdirSync(folder,{recursive:true,mode:0o700})
+  fs.writeFileSync(file+'.new',JSON.stringify({port:server.address().port,key}),{mode:0o600})
+  fs.renameSync(file+'.new',file)
+  bridge={key,report}
+  return ()=>{
+    if(bridge?.key===key)bridge=null
+    try{if(JSON.parse(fs.readFileSync(file,'utf8')).key===key)fs.unlinkSync(file)}catch{}
+  }
+}
+function reportAgent(data){
+  const {editors,local}=require('./agent-sources')
+  ensure(local(data?.cwd))
+  const {source,cwd,scope}=data
+  if(data.editor===true){
+    ensure(editors.has(source))
+    return bridge.report({source,cwd,editor:true})
+  }
+  ensure(['cursor','codex','claude-code'].includes(source)&&typeof scope==='string'&&/^[a-f0-9]{24}$/.test(scope))
+  return bridge.report({source,cwd,scope})
+}
+const assets=new Map([['/rail','index.html'],['/rail.css','rail.css'],['/rail.js','rail.js'],['/hover.js','hover.js'],['/follow.js','follow.js'],['/','index.html'],['/app.js','app.js'],['/graph.js','graph.js'],['/style.css','style.css'],['/grove.svg','grove.svg']])
 const types={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml'}
 const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
@@ -160,18 +241,35 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':types[name.split('.').at(-1)]+'; charset=utf-8'})
       return res.end(content)
     }
+    if(req.method==='POST'&&req.url==='/agent'){
+      // A separate one-way key cannot read the graph, run commands or be
+      // used by a page. Accept only a local, non-browser metadata report.
+      if(!bridge||req.headers.origin!==undefined||req.headers['sec-fetch-site']||
+        req.headers['x-grove-bridge']!==bridge.key||req.headers['content-type']!=='application/json')return deny()
+      let body=''
+      req.setEncoding('utf8')
+      for await(const chunk of req){body+=chunk;if(body.length>8192)return json(413,{error:'Request too large'})}
+      if(!bridge||req.headers['x-grove-bridge']!==bridge.key)return deny()
+      const event=reportAgent(JSON.parse(body))
+      Promise.resolve(event).catch(()=>{})
+      res.writeHead(204)
+      return res.end()
+    }
     if(req.method!=='POST'||req.url!=='/api')return json(404,{error:'地址无效。'})
     if(req.headers.origin!==origin || req.headers['x-grove']!==token || req.headers['content-type']!=='application/json')return deny()
     let body=''
     req.setEncoding('utf8')
     for await(const chunk of req){body+=chunk;if(body.length>24576)return json(413,{error:'请求过长。'})}
     const q=JSON.parse(body)
-    if(q?.op==='watch')return require('./watch').watch(await projectDir(q.repo),res)
-    const result=await act(q)
-    json(200,result)
+    if(q?.op==='watch')return require('./watch').watch(await projectDir(q.repo),res,q.ref)
+    const controller=new AbortController()
+    res.once('close',()=>{if(!res.writableEnded)controller.abort()})
+    if(res.destroyed)return
+    const result=await act(q,controller.signal)
+    if(!res.destroyed)json(200,result)
   }catch(e){
     const msg=errorText(e)
-    if(!res.headersSent)json(400,{error:msg})
+    if(!res.destroyed&&!res.headersSent)json(400,{error:msg})
   }
 })
 server.headersTimeout=6000
@@ -194,4 +292,4 @@ function start(port=0){
 if(require.main===module){
   start(17643).then(url=>console.log(url)).catch(()=>{console.error('Git Grove could not start. Port 17643 may already be in use.');process.exitCode=1})
 }
-module.exports={configure,act,errorText,start,server,token}
+module.exports={configure,act,errorText,start,server,token,agentRoots,agentProject,enableBridge}

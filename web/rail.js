@@ -254,6 +254,7 @@
    window.groveVisibilityChanged?.()
  }
  let switchSequence=0
+ if(native)installFollow(native,()=>++switchSequence)
  window.switchGroveProject=async id=>{
    const request=++switchSequence
    try{
@@ -306,6 +307,7 @@
    grip.onpointerup=e=>finish(e,false)
    grip.onpointercancel=grip.onlostpointercapture=e=>finish(e,true)
    desktop.listen(state=>{
+     if(state.context){window.railContext(state.context);return}
      if(state.error){toast(state.error);return}
      if(state.openProject){if(!$('choices').open)openChoices('projects');return}
      if(state.active===false){window.railActive(false);return}

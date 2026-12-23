@@ -43,6 +43,13 @@ function installPreview(native){
      '<footer><button aria-label="'+labelFor('复制完整提交 ID','Copy full commit ID')+'">'+icon('copy')+'<span role="status">'+c.id.slice(0,7)+'</span></button>'+link+'</footer></div>'
  }
  const cache=new Map(), inFlight=new Map()
+ let controller=new AbortController()
+ function cancelReads(){
+   close()
+   controller.abort()
+   inFlight.clear()
+   controller=new AbortController()
+ }
  let queued=null
  const panel=document.querySelector('.details')
  const summary=document.createElement('div')
@@ -152,14 +159,20 @@ function installPreview(native){
    let add=0,del=0
    for(const f of c.files){add+=f.add;del+=f.del}
    const {id,author,subject,coAuthors,body,time,githubUrl}=c
-   const item={id,author,subject,coAuthors,body,time,githubUrl,count:c.files.length,add,del}
+   const item={savedAt:Date.now(),id,author,subject,coAuthors,body,time,githubUrl,count:c.files.length,add,del}
    if(!c.range&&!c.parents.slice(1).includes(c.parent)){
      if(cache.size>=40)cache.delete(cache.keys().next().value)
      cache.set(cacheKey(c.id),item)
    }
    return item
  }
- const cacheKey=id=>ui.repo+'/'+ui.data?.version+'/'+id
+ // Immutable commit details survive unrelated ref updates. Repaint labels
+ // from the live graph and bound cached stats and remote links in time.
+ const cacheKey=id=>ui.repo+'/'+id
+ function cached(id){
+   const value=cache.get(cacheKey(id))
+   if(value&&Date.now()-value.savedAt<15000)return value
+ }
  function fill(container,info){
    container.innerHTML=render(info)
    const copy=container.querySelector('button')
@@ -179,7 +192,7 @@ function installPreview(native){
    summary.hidden=range
    panel.classList.toggle('range',range)
    if(!range){
-     const saved=cache.get(cacheKey(id)), c=ui.data.commits[ui.lookup.get(id)]
+     const saved=cached(id), c=ui.data.commits[ui.lookup.get(id)]
      if(saved)fill(summary,saved)
      else summary.innerHTML=initial(c,id)
    }
@@ -220,7 +233,7 @@ function installPreview(native){
    const changingRow=ready()
    close(false,changingRow)
    const ticket=state={index,id:c.id,keyboard}
-   const key=cacheKey(c.id), saved=cache.get(key)
+   const key=cacheKey(c.id), saved=cached(c.id)
    // Show the local subject on entry. Only the expensive Git request waits
    // for a brief pause, so moving across several rows feels instantaneous.
    if(saved)fill(card,saved)
@@ -235,7 +248,8 @@ function installPreview(native){
        // Reuse a pending read when the pointer returns. If Git is slow,
        // retain just the latest hovered row instead of building a backlog.
        if(inFlight.size>=2){queued=load;return}
-       reply=api('details',{id:c.id,preview:true}).finally(()=>{
+       reply=api('details',{id:c.id,preview:true},controller.signal).finally(()=>{
+         if(inFlight.get(key)!==reply)return
          inFlight.delete(key)
          const next=queued
          queued=null
@@ -254,7 +268,7 @@ function installPreview(native){
      reposition()
      if(ticket.focusAction)card.querySelector('button')?.focus()
    }
-   pending=setTimeout(load,keyboard?0:24)
+   pending=setTimeout(load,keyboard?0:14)
  }
  function leave(){
    clearTimeout(leaving)
@@ -329,5 +343,5 @@ function installPreview(native){
    else if(y+height>timeline.scrollTop+timeline.clientHeight)timeline.scrollTop=y+height-timeline.clientHeight
    draw();timeline.focus({preventScroll:true});show(index,true)
  },true)
- return {close,reposition,leave,ready,pointer,resume,pin,unpin,updatePinned}
+ return {close,cancelReads,reposition,leave,ready,pointer,resume,pin,unpin,updatePinned}
 }
