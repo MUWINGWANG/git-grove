@@ -18,6 +18,8 @@ async function main() {
   }
   const binary = path.join(path.dirname(process.execPath), 'GroveRail')
   fs.accessSync(binary, fs.constants.X_OK)
+  const {GIT} = require('../git')
+  fs.accessSync(GIT, fs.constants.X_OK)
   const {url,quit} = await launch({folder, binary: testing ? false : binary,
     manualOnly: testing, port: testing ? 0 : 17643})
   if (testing) {
@@ -33,13 +35,31 @@ async function main() {
     assert.deepEqual(await projects.json(), {projects:[]})
     const sample = path.join(folder, 'Sample project')
     fs.mkdirSync(sample)
-    require('node:child_process').execFileSync('git', ['init', '-q'], {
-      cwd:sample, env:{HOME:folder, PATH:'/usr/bin:/bin', GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:'/dev/null'}
-    })
+    // Exercise the shipped binary with no Git on PATH and no user config.
+    assert.equal(fs.realpathSync(GIT), fs.realpathSync(path.join(path.dirname(binary), 'git')))
+    const sampleGit = (...args) => require('node:child_process').execFileSync(GIT, args, {
+      cwd:sample, encoding:'utf8', env:{HOME:folder, PATH:folder,
+        GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:'/dev/null',
+        GIT_AUTHOR_NAME:'Example', GIT_AUTHOR_EMAIL:'sample@example.invalid',
+        GIT_COMMITTER_NAME:'Example', GIT_COMMITTER_EMAIL:'sample@example.invalid'}
+    }).trim()
+    sampleGit('init', '-q', '-b', 'main', '--template=')
+    fs.writeFileSync(path.join(sample, 'demo.txt'), 'Git Grove sample\n')
+    sampleGit('add', 'demo.txt')
+    const credit = 'Co-authored-by: Codex <codex@openai.com>'
+    sampleGit('-c', 'maintenance.auto=false', 'commit', '-q', '-m', 'A local sample', '-m', credit)
+    assert.equal(sampleGit('log', '-1', '--format=%B'), 'A local sample\n\n' + credit)
     await assert.rejects(act({op:'focus', path:path.join(folder, 'missing')}))
     const selected = await act({op:'focus', path:sample})
     assert.equal(selected.projects.length, 1)
     assert.equal(selected.projects[0].id, selected.id)
+    const repo = selected.id
+    const history = await act({op:'history', repo})
+    assert.equal(history.commits.length, 1)
+    const id = history.commits[0].id
+    const details = await act({op:'details', repo, id})
+    assert.equal(details.files[0].name, 'demo.txt')
+    assert.match((await act({op:'file', repo, id, index:0})).patch, /Git Grove sample/)
   }
   const lines = readline.createInterface({input:process.stdin})
   lines.once('close', quit)

@@ -24,6 +24,11 @@ for (const line of read('otool', '-L', node).split('\n').slice(1)) {
 }
 const dist = path.join(root, 'dist')
 mkdir(dist)
+const git = path.join(dist, 'git-runtime', 'git')
+const gitVersion = read(git, '--version').match(/^git version (\d+\.\d+\.\d+)$/)?.[1]
+assert(gitVersion, 'Expected a release build of Git')
+const source = 'git-' + gitVersion + '.tar.xz'
+fs.accessSync(path.join(dist, source), fs.constants.R_OK)
 const tmp = fs.mkdtempSync(path.join(dist, '.mac-build-'))
 const app = path.join(tmp, 'Git Grove.app')
 const mac = path.join(app, 'Contents/MacOS')
@@ -44,6 +49,15 @@ try {
     fs.copyFileSync(path.join(root, file), path.join(res, file))
   }
   fs.copyFileSync(license, path.join(res, 'LICENSE-Node.txt'))
+  fs.copyFileSync(path.join(dist, 'git-runtime', 'COPYING'), path.join(res, 'COPYING-Git.txt'))
+  fs.copyFileSync(git, path.join(mac, 'git'))
+  fs.chmodSync(path.join(mac, 'git'), 0o755)
+  fs.writeFileSync(path.join(res, 'Git-source.txt'), [
+    'Git ' + gitVersion + ' is a separate program distributed under GPL-2.0-only.',
+    'Source archive: https://github.com/MUWINGWANG/git-grove/releases/download/v' + version + '/' + source,
+    'Build instructions: https://github.com/MUWINGWANG/git-grove/blob/v' + version + '/scripts/build-git.js',
+    ''
+  ].join('\n'))
   fs.copyFileSync(node, path.join(mac, 'node'))
   fs.chmodSync(path.join(mac, 'node'), 0o755)
   const icons = path.join(tmp, 'Grove.iconset')
@@ -68,6 +82,7 @@ try {
   compile('native/Attach.swift', 'GroveRail')
   compile('native/Desktop.swift', 'GitGrove')
   // Sign each executable first so unpacking preserves the outer code seal.
+  sign(path.join(mac, 'git'))
   sign(path.join(mac, 'node'))
   sign(path.join(mac, 'GroveRail'))
   sign(app)
@@ -80,6 +95,7 @@ try {
   run('codesign', '--verify', '--deep', '--strict', check)
   const bin = path.join(check, 'Contents/MacOS')
   assert.equal(read(path.join(bin, 'node'), '--version'), process.version)
+  assert.equal(read(path.join(bin, 'git'), '--version'), 'git version ' + gitVersion)
   run(path.join(bin, 'GroveRail'), '--test-placement')
   const home = path.join(tmp, 'test-home')
   mkdir(home)
@@ -87,11 +103,16 @@ try {
     cwd: home, timeout: 30000, stdio: 'inherit',
     env: {HOME: home, PATH: '/usr/bin:/bin', TMPDIR: home}
   })
-  const digest = read('shasum', '-a', '256', zip).split(' ')[0]
-  assert(/^[a-f0-9]{64}$/.test(digest))
   fs.renameSync(zip, path.join(dist, archive))
-  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), digest + '  ' + archive + '\n')
-  console.log('Verified macOS arm64 archive · dist/' + archive + ' · Node ' + process.version)
+  run(process.execPath, 'scripts/build-dmg.js')
+  const files = [archive.replace(/\.zip$/, '.dmg'), archive, source]
+  const checksums = files.map(file => {
+    const hash = read('shasum', '-a', '256', path.join(dist, file)).split(' ')[0]
+    assert(/^[a-f0-9]{64}$/.test(hash))
+    return hash + '  ' + file + '\n'
+  }).join('')
+  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), checksums)
+  console.log('Verified macOS arm64 app · Node ' + process.version + ' · Git ' + gitVersion)
 } finally {
   fs.rmSync(tmp, {recursive: true, force: true})
 }

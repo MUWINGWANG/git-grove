@@ -1,6 +1,11 @@
 name: Build Git Grove for Apple Silicon
 on:
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Attach verified downloads to a new draft release for manual review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,19 +29,52 @@ jobs:
           git --version
           swiftc --version
           npm test
-      - name: Build, unpack, and test the signed app bundle
+      - name: Build, unpack, and verify the app and disk image
         run: |
           npm run package:mac
           cd dist
           shasum -a 256 -c SHA256SUMS.txt
           cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload preview archive
+      - name: Upload tested app, disk image and Git source
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Git-Grove-macOS-arm64
           path: |
+            dist/Git-Grove-macOS-arm64.dmg
             dist/Git-Grove-macOS-arm64.zip
+            dist/git-*.tar.xz
             dist/SHA256SUMS.txt
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+
+  draft:
+    if: inputs.draft_release && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Git-Grove-macOS-arm64
+          path: dist
+      - name: Verify the archive hashes and prepare a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          notes="docs/releases/$tag.md"
+          test -s "$notes"
+          (cd dist && sha256sum --check --strict SHA256SUMS.txt)
+          gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "Git Grove $version for Mac" --notes-file "$notes" \
+            dist/Git-Grove-macOS-arm64.{dmg,zip} dist/SHA256SUMS.txt dist/git-*.tar.xz

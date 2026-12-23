@@ -16,7 +16,7 @@
     "package": "node scripts/bundle-plugin.js",
     "check": "node scripts/check-rail.js && node scripts/check-hover.js && node scripts/check-sticky.js && node scripts/check-dock.js",
     "poster": "node scripts/poster.js",
-    "package:mac": "node scripts/build-macos.js"
+    "package:mac": "node scripts/build-git.js && node scripts/build-macos.js"
   },
   "devDependencies": {
     "playwright-core": "1.60.0"

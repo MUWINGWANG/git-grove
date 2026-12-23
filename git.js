@@ -14,7 +14,12 @@ const embedded=[bundled,path.join(__dirname,'node_modules','dugite','git')].flat
 const readEnv={HOME:home,PATH:windows?process.env.SystemRoot+'\\System32':'/usr/bin:/bin'}
 if(windows)for(const k of ['SystemRoot','WINDIR','TEMP','TMP','USERPROFILE','LOCALAPPDATA','PATHEXT'])if(process.env[k])readEnv[k]=process.env[k]
 const nativeGit=windows?[path.join(process.env.ProgramFiles||'C:\\Program Files','Git','cmd','git.exe'),path.join(process.env.LOCALAPPDATA||home,'Programs','Git','cmd','git.exe')]:['/opt/homebrew/bin/git','/usr/local/bin/git','/usr/bin/git']
-const GIT=embedded || nativeGit.find(p=>fs.existsSync(p)) || nativeGit[0]
+// Packaged builds use the separate, bundled Git executable exclusively.
+const desktopBundle=path.basename(__dirname)==='Resources' &&
+  path.basename(path.dirname(__dirname))==='Contents' &&
+  path.basename(path.resolve(__dirname,'../..')).endsWith('.app')
+const GIT=desktopBundle ? path.resolve(__dirname,'../MacOS/git') :
+  embedded || nativeGit.find(p=>fs.existsSync(p)) || nativeGit[0]
 class UserError extends Error {}
 function ensure(condition,message='请求格式不正确。') {if(!condition)throw new UserError(message)}
 function digest(s){return createHash('sha256').update(s).digest('hex').slice(0,24)}
