@@ -1,10 +1,10 @@
 # Git Grove
 
-[![下载 Git Grove Mac 版](docs/download-mac.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg)
+[![Download for Mac](docs/download-mac.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg) [![Download for Windows](docs/download-windows.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Windows-x64.exe) [![Download for Linux](docs/download-linux.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Linux-amd64.deb)
 
-**Apple 芯片 · macOS 13 及以上** · [ZIP 压缩包](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.zip) · [校验值](https://github.com/MUWINGWANG/git-grove/releases/latest/download/SHA256SUMS.txt) · [English](README.md)
+[Mac ZIP](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.zip) · [SHA-256](https://github.com/MUWINGWANG/git-grove/releases/latest/download/SHA256SUMS.txt) · [English](README.md)
 
-> 当前版本只有临时签名，尚未通过 Apple 公证。macOS 可能会阻止打开。也可以[在本机构建](#在本机构建)。
+> Mac 版仅有临时签名，未通过 Apple 公证。Windows 安装包未签名。系统可能拦截安装或启动。
 
 **AI 说「改好了」。到底改了什么？这次提交进主线了吗？**
 
@@ -20,7 +20,14 @@
 - **习惯在 Agent 里工作的开发者**，无需专门打开 IDE，就能沿着提交记录查到具体改动。
 - **同时让多个 Agent 干活的人**，可以对比分支、切换工作区，查清每条分支包含哪些提交，历史从哪里分叉。
 
-### 安装 Mac 应用
+### Windows 和 Linux 安装
+
+- **Windows x64**　请在默认位置安装 [Git for Windows](https://git-scm.com/downloads/win) 2.45 或更新版本，再运行 Git Grove 安装程序。
+- **Linux amd64**　内置 Git。可用软件安装器打开 DEB，或在下载目录执行 `sudo apt install ./Git-Grove-Linux-amd64.deb`。测试环境为 Ubuntu 24.04。
+
+这两个版本使用独立窗口。启动后选择本地 Git 仓库，点击提交查看文件，再点文件查看差异。上方动图中的贴边吸附和悬停卡片目前只在 Mac 版提供。
+
+### 安装 Mac 应用（Apple 芯片，macOS 13 或更新版本）
 
 1. 打开下载的 DMG，把 **Git Grove** 拖到 **应用程序**。
 2. 启动 Git Grove，点菜单栏图标，选「选择 Git 项目…」，打开本机 Git 仓库所在文件夹。
@@ -28,7 +35,7 @@
 
 桌面应用内置 Git 和 Node.js，无需登录 GitHub、安装 IDE、配置终端或填写模型密钥。中文系统显示中文，其他系统默认显示英文，提交说明、作者和文件名保留原文。
 
-### 从一条线开始
+### Mac 浮条操作
 
 | 操作 | 看见什么 |
 | --- | --- |
@@ -45,6 +52,8 @@
 | 点击手柄或「⋯」 | 选择自动吸附、左侧吸附、右侧吸附或不吸附。不吸附时可自由拖动，列表始终展开 |
 
 ### 在本机构建
+
+Windows 和 Linux 在各自系统的 x64 环境安装 Node.js 22.12+，从根目录依次运行 `npm ci --prefix desktop` 和 `npm --prefix desktop run package`。安装包生成在 `desktop/dist/`，Linux 依赖见[构建流程](.github/workflows/macos.yml)。
 
 在 Apple 芯片 Mac 上安装 Apple 命令行工具、Git 和官方 Node.js 22 的 arm64 发行包（至少 22.12，保留随附许可）。在仓库根目录运行下列命令，脚本会下载、校验并编译 Git，在 `dist/` 生成 DMG 和 ZIP。
 
@@ -79,13 +88,13 @@ npm run web
 
 ### 哪些结论需要再确认
 
-- **是否已推送**　远端分支引用来自最近一次本地同步。看板每 15 秒检查本机变化，隐藏时暂停。查看和悬停只读本机数据，不会替你拉取、提交、合并或推送。能识别 GitHub 的 origin 时，点击「在 GitHub 上打开」才会访问提交页。本地独有的提交可能尚未在 GitHub 上可见。
+- **是否已推送**　远端分支引用来自最近一次本地同步。看板监听本机 Git 引用变化，隐藏时暂停。读取失败时保留已有记录并自动重试。查看和悬停只读本机数据，不会替你拉取、提交、合并或推送。能识别 GitHub 的 origin 时，点击「在 GitHub 上打开」才会访问提交页。本地独有的提交可能尚未在 GitHub 上可见。
 - **是否已合并**　分支包含关系按提交祖先计算。压缩合并、变基和挑选提交可能改变 ID。未包含某个 ID 时，代码内容仍有可能已进入主线。
 - **谁改了代码**　作者来自 Git 元数据，共同作者取自提交说明。看板不能根据代码猜测参与过的 Agent。
 - **是否已上线**　只看已提交的本机历史，不能判断部署状态，也不展示工作区未提交的改动。
 - **显示范围**　历史每次加载 1,500 条，搜索只展示已加载的匹配项。单文件文本差异上限为 2 MB 或 14,000 行，单张图片上限为 6 MB。未下载的对象和浅克隆可能缺失历史。
-- **自动吸附**　macOS 浮条跟随窗口，不读取对话。换聊天后需要重新指定项目或手动切换。拖动手柄时，以整个 Agent 窗口的外沿为准。悬停预览和详情优先向外展开，空间有限时上下排列。列表标准宽度 209 点，窄栏至少需要 96 点，有空间时另留 5 点间隔。拖向空间不足的一侧时保留原位置并提示。两侧都不足时可从菜单栏选择独立显示。尚未验证 Intel Mac、Windows、Linux 或 Claude 桌面端的吸附体验。
-- **本地数据**　仅支持受信任的本机仓库。插件会在本机记录手动添加的项目路径和临时连接信息，独立应用的目录为 `~/Library/Application Support/Git Grove`，单独启动插件服务时的默认目录为 `~/.git-grove`。它会在常用开发目录发现仓库，其他项目可手动添加。本地伴随服务只绑定 `127.0.0.1:17643`。普通插件包不改系统登录项。
+- **自动吸附**　macOS 浮条跟随窗口，不读取对话。换聊天后需要重新指定项目或手动切换。拖动手柄时，以整个 Agent 窗口的外沿为准。悬停预览和详情优先向外展开，空间有限时上下排列。列表标准宽度 209 点，窄栏至少需要 96 点，有空间时另留 5 点间隔。拖向空间不足的一侧时保留原位置并提示。两侧都不足时可从菜单栏选择独立显示。仅在 Apple 芯片 Mac 上验证了与 Codex 的吸附。
+- **本地数据**　仅支持受信任的本机仓库。插件会在本机记录手动添加的项目路径和临时连接信息，独立应用的目录为 `~/Library/Application Support/Git Grove`，单独启动插件服务时的默认目录为 `~/.git-grove`。它会在常用开发目录发现仓库，其他项目可手动添加。服务只绑定本机 `127.0.0.1`，Mac 使用 17643 端口，Windows 和 Linux 使用动态端口。普通插件包不改系统登录项。
 - **分发状态**　当前版本使用本机临时签名，未完成 Apple 开发者分发签名或公证。系统可能阻止从网上下载的版本启动。
 
 ### 许可

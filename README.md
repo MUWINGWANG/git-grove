@@ -1,10 +1,10 @@
 # Git Grove
 
-[![Download Git Grove for Mac](docs/download-mac.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg)
+[![Download for Mac](docs/download-mac.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg) [![Download for Windows](docs/download-windows.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Windows-x64.exe) [![Download for Linux](docs/download-linux.svg)](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Linux-amd64.deb)
 
-**Apple silicon · macOS 13+** · [ZIP](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.zip) · [Checksums](https://github.com/MUWINGWANG/git-grove/releases/latest/download/SHA256SUMS.txt) · [简体中文](README.zh-CN.md)
+[Mac ZIP](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.zip) · [SHA-256](https://github.com/MUWINGWANG/git-grove/releases/latest/download/SHA256SUMS.txt) · [简体中文](README.zh-CN.md)
 
-> This build has an ad hoc signature and lacks Apple notarization. Gatekeeper may block it. [Build from source](#build-from-source) if you need a local build.
+> The Mac app has an ad hoc signature and is not notarized. The Windows installer is unsigned. Your system may block installation or launch.
 
 **Your coding agent says “done.” What changed, and did it reach `main`?**
 
@@ -20,7 +20,17 @@ Git Grove puts a read-only Git graph beside your AI chat. If you build software 
 - **Developers who work in an agent window.** Follow a commit from its summary to the exact lines it changed without opening a separate IDE.
 - **People running several agents in parallel.** Compare branches and worktrees to see which commits each branch contains and where the histories split.
 
-## Install on a Mac
+## Install
+
+The graph updates when you commit, switch branches or fetch new refs. It watches Git metadata while visible and leaves your files alone. If a read fails, it keeps the existing graph and retries.
+
+**Windows x64** — Install [Git for Windows](https://git-scm.com/downloads/win) 2.45 or later in its default folder if needed. Run the Git Grove installer, launch the app and choose a local Git project.
+
+**Linux amd64** — Open the DEB in your software installer or run `sudo apt install ./Git-Grove-Linux-amd64.deb` from the download folder. Git is included. Tested on Ubuntu 24.04.
+
+On Windows and Linux, place the standalone window beside your agent. Select a commit to see its files, then select a file for its diff. The animation above shows the Mac sidebar. Window docking and hover cards are currently available on Mac only.
+
+### Mac with Apple silicon and macOS 13 or later
 
 1. Open the [disk image](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg) and drag **Git Grove** into **Applications**.
 2. Launch the app. Click its menu bar icon, then **Choose Git Project…**. Select the folder containing your local Git repository.
@@ -28,7 +38,7 @@ Git Grove puts a read-only Git graph beside your AI chat. If you build software 
 
 The app includes Git and Node.js. You can download it without a GitHub account. No IDE, terminal setup, plugin or API key is needed to use the desktop app.
 
-## Read a change in three steps
+## Read a change in the Mac sidebar
 
 | In the graph | What to look for |
 | --- | --- |
@@ -49,15 +59,17 @@ Use the branch name at the bottom to compare two branches. Search by author, sub
 
 ## Privacy and compatibility
 
-Use trusted repositories. The companion serves the UI on `127.0.0.1:17643` and stores project paths and temporary connection information locally. Keep local access links private. Opening a GitHub commit link takes you to GitHub.
+Use trusted repositories. The app serves its UI on `127.0.0.1` (port 17643 on Mac, an automatically assigned port on Windows and Linux) and stores project paths and temporary connection information locally. Keep local access links private. Opening a GitHub commit link takes you to GitHub.
 
 The Mac app checks the foreground app and window bounds for docking. It does not read conversations. It follows the window, so switch projects manually when you change repositories. The interface uses English by default and Chinese on Chinese-language systems. Commit messages and file names always retain their original text.
 
-Docking has been tested with Codex on Apple silicon. Other desktop agents, Intel Macs, Windows and Linux remain unverified. History loads in batches of 1,500 commits. Text diffs are limited to 2 MB or 14,000 lines per file, and image previews to 6 MB each.
+Docking has been tested with Codex on Apple silicon. Other desktop agents and Intel Macs remain unverified. History loads in batches of 1,500 commits. Text diffs are limited to 2 MB or 14,000 lines per file, and image previews to 6 MB each.
 
 ## Build from source
 
-Use an Apple silicon Mac with Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
+For the Windows or Linux desktop app, use a native x64 runner with Node.js 22.12+ and run `npm ci --prefix desktop` followed by `npm --prefix desktop run package`. Installers are written to `desktop/dist/`. The [build workflow](.github/workflows/macos.yml) lists Linux dependencies and installs each package before testing the running app.
+
+For the Mac sidebar, use an Apple silicon Mac with Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
 
 ```sh
 npm test
@@ -86,4 +98,4 @@ Install development dependencies with `npm ci`. The browser checks use Google Ch
 
 ## License
 
-Git Grove is an independent project under the [MIT license](LICENSE), unaffiliated with OpenAI. The Mac app bundles Node.js with its license notices and runs Git as a separate executable under GPLv2. The [release assets](https://github.com/MUWINGWANG/git-grove/releases/latest) include the matching Git source archive. See [how we build Git](scripts/build-git.js).
+Git Grove is an independent project under the [MIT license](LICENSE), unaffiliated with OpenAI. The Mac app bundles Node.js with its license notices. Mac and Linux run a separate Git executable under GPLv2. The [release assets](https://github.com/MUWINGWANG/git-grove/releases/latest) include the matching Git source archive. See the build scripts for [Mac](scripts/build-git.js) and [Linux](desktop/prepare.js).
