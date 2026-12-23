@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Git Grove · Git history beside your AI agent</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c302a;overflow:hidden;color:#0c382f;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+main{width:1280px;height:736px;position:absolute;left:50%;top:50%;overflow:hidden;background:#f8f7ee;transform-origin:50% 50%}
+.backdrop{position:absolute;inset:0}
+.brand{position:absolute;top:60px;left:63px;font:700 34px/1.1 "Avenir Next","Helvetica Neue",sans-serif;letter-spacing:-1.7px;display:flex;gap:14px;align-items:center}
+.brand img{width:50px;height:50px}
+.copy{position:absolute;top:180px;left:64px;width:498px;opacity:0}
+.kicker{font-size:14px;line-height:28px;font-weight:650;letter-spacing:2.1px;text-transform:uppercase;color:#176f56}
+.kicker span{font:600 17px/28px "SF Mono",Menlo,monospace;letter-spacing:0;margin-right:12px;color:#387d65}
+h1{font-size:61px;font-weight:700;line-height:1.1;letter-spacing:-2.5px;margin:21px 0 24px -3px}
+em{color:#0b7353;font:italic 1.115em/1.05 Georgia,serif;letter-spacing:-2.9px}
+p{font-size:22px;line-height:1.5;letter-spacing:-.45px;margin:0;color:#36594e;font-weight:400}
+code{font:550 .93em/1.3 Menlo,monospace;letter-spacing:-.55px}
+#steps{position:absolute;top:585px;left:66px;width:427px;display:flex;gap:6px}
+#steps i{position:relative;display:block;flex:1;height:4px;border-radius:5px;background:#d8e2d6}
+#steps b{position:absolute;inset:0;background:#137453;transform-origin:left;border-radius:5px}
+footer{position:absolute;left:65px;top:622px;display:flex;flex-direction:column;gap:6px;color:#577268;font-size:15px;letter-spacing:0px}
+footer strong{color:#284f41;font-size:17px;font-weight:550}
+#product{position:absolute;left:610px;top:51px;width:591px;height:586px;transform:scale(1.08);transform-origin:0 0;filter:drop-shadow(0px 11px 16px #001e1e48) drop-shadow(0px 2px 3px #001e1e27)}
+.surface{position:absolute;top:0;left:0;width:591px;height:586px;opacity:0}
+#line{width:38px}
+#diff{top:119px;height:348px;border-radius:14px}
+#pointer{position:absolute;left:610px;top:51px;filter:drop-shadow(1px 3px 3px #03231c55)}
+#ring{position:absolute;width:54px;height:54px;border:3px solid #087956;border-radius:50%;left:583px;top:24px;opacity:0}
+#spot{position:absolute;border:2px solid #d68411;border-radius:8px;box-shadow:0 0 0 3px #ffcf625c;background:#ffbf2417}
+</style>
+<main aria-label="Git Grove. See what your coding agent changed and whether the commit reached main. No IDE required.">
+<svg class="backdrop" width="1280" height="736" viewBox="0 0 1280 736" aria-hidden="true">
+ <defs>
+  <linearGradient id="pine" x2=".85" y2="1"><stop stop-color="#0a3b32"/><stop offset=".54" stop-color="#115745"/><stop offset="1" stop-color="#072f2b"/></linearGradient>
+  <pattern id="grid" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r=".86" fill="#c4f9d5" opacity=".24"/></pattern>
+  <clipPath id="field"><path d="M568 -20H1300V760H568V566Q568 524 545 499C496 446 496 290 545 237Q568 212 568 170Z"/></clipPath>
+ </defs>
+ <g clip-path="url(#field)">
+ <rect x="485" width="795" height="736" fill="url(#pine)"/>
+ <rect x="485" width="795" height="736" fill="url(#grid)"/>
+ <g fill="none" stroke-linecap="round">
+  <path id="stem" d="M596 -15V155C596 279 548 236 548 375V751" stroke="#81d8ad" opacity=".43" stroke-width="2"/>
+  <path d="M1027 -16V221C1027 373 1227 281 1227 462V748M797 754V528C797 438 950 469 950 328V-12" stroke="#74dcb8" opacity=".4" stroke-width="2"/>
+  <path d="M1189 -12V145C1189 321 899 184 899 407V750" stroke="#ffbf70" stroke-width="2" opacity=".78"/>
+  <path d="M874 -10V168C874 325 1142 245 1142 415V748" stroke="#86a6ff" stroke-width="2" opacity=".6"/>
+  <path d="M780 -10V263C780 489 1045 297 1045 570V750" stroke="#95f6c8" stroke-width="2" opacity=".72"/>
+ </g>
+ <g fill="#91e5be" stroke="#174637" stroke-width="3"><circle cx="548" cy="444" r="7"/><circle cx="596" cy="92" r="7"/><circle cx="780" cy="26" r="7"/><circle cx="1045" cy="709" r="7"/><circle cx="1227" cy="690" r="7"/></g>
+ <g fill="#ffc276" stroke="#11433a" stroke-width="3"><circle cx="1189" cy="31" r="7"/><circle cx="899" cy="695" r="7"/><circle cx="899" cy="466" r="7"/></g>
+ <g fill="#0e4e40" stroke="#9eeac8" stroke-width="3"><circle cx="548" cy="373" r="8"/><circle cx="950" cy="304" r="8"/></g>
+ <circle id="flow" fill="#adf4c7" r="5"/><circle id="glow" fill="none" stroke="#82f1bd" r="8"/>
+ </g>
+</svg>
+<div class="brand"><img alt="" src="@logo@">Git Grove</div>
+<section class="copy">
+ <div class="kicker">Git for people who build with AI</div>
+ <h1>What changed?<br><em>Is it in main?</em></h1>
+ <p>Review every commit beside your AI chat.<br>No need to open an IDE.</p>
+</section>
+<section class="copy">
+ <div class="kicker"><span>01</span>Hover over a commit</div>
+ <h1>A new feature.<br><em>Four files.</em></h1>
+ <p>Your agent built a watering counter.<br>16 lines added, 2 removed.</p>
+</section>
+<section class="copy">
+ <div class="kicker"><span>02</span>Check the branches</div>
+ <h1>Did it reach<br><em>main?</em></h1>
+ <p>This commit is on <code>feature/streak</code>.<br>It hasn’t reached your local <code>main</code> yet.</p>
+</section>
+<section class="copy">
+ <div class="kicker"><span>03</span>Inspect a file</div>
+ <h1>What will<br><em>users see?</em></h1>
+ <p>In <code>calendar.js</code>, two new lines turn a<br>number into a label like “Watered 3 days.”</p>
+</section>
+<div id="steps"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></div>
+<footer><strong>Read-only · Local Git history · Apple silicon Macs</strong>Remote data is as recent as your last fetch.</footer>
+<div id="product">
+ <img class="surface" id="line" src="@line@" alt="">
+ <img class="surface" id="list" src="@list@" alt="">
+ <img class="surface" id="hover" src="@hover@" alt="">
+ <img class="surface" id="detail" src="@detail@" alt="">
+ <img class="surface" id="diff" src="@diff@" alt="">
+ <div id="spot"></div>
+</div>
+<div id="ring"></div>
+<svg width="29" height="36" id="pointer" viewBox="0 0 29 36" aria-hidden="true"><path d="M2 2L25 20L15 21L20 31L14 34L9 23L2 30Z" fill="#112722" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const clip=v=>Math.min(1,Math.max(0,v))
+const smooth=v=>(v=clip(v),v*v*(3-2*v))
+const fit=()=>document.querySelector('main').style.transform='translate(-50%,-50%) scale('+Math.min(innerWidth/1280,innerHeight/736)+')'
+addEventListener('resize',fit);fit()
+const geometry=@geometry@
+const planes=[...document.querySelectorAll('.surface')]
+const steps=[...document.querySelectorAll('#steps b')]
+const copy=[...document.querySelectorAll('.copy')]
+const times=[0,3.5,7.5,12,16]
+const at=(t,a,b)=>smooth((t-a)/(b-a))
+const f=geometry.file,g=geometry.flag
+const track=[[3.6,250,170],[4.45,20,54],[4.9,20,54],[5.6,55,46],[7.65,55,46],[8.42,g.x+g.width+10,g.y+21],[10.5,g.x+g.width+10,g.y+21],[11.55,f.x+117,f.y+25],[12.05,f.x+117,f.y+25],[12.9,442,406]]
+function frame(t){
+ const show=(a,b)=>at(t,a,a+.30)*(1-at(t,b-.30,b))
+ for(let n=0;n<4;n++){
+  const a=times[n],b=times[n+1]
+  const v=n===0?(t<3.5?1-at(t,3.18,3.49):at(t,15.65,16)):show(a-.065,b)
+  const st=copy[n].style
+  st.opacity=v;st.transform='translateY('+((1-v)*(t>b-.4&&n!==0?-10:12))+'px)'
+  steps[n].style.transform='scaleX('+clip((t-a)/(b-a))+')'
+ }
+ const full=t<3.45?1-at(t,3.14,3.43):at(t,7.36,7.48)*(1-at(t,11.9,12.25))+at(t,15.57,16)
+ const states=[show(3.10,5.0),show(4.5,6.20),show(5.45,8.08),full,show(11.9,15.96)]
+ planes.forEach((img,i)=>img.style.opacity=states[i])
+ $('list').style.clipPath='inset(0 '+(93.5-29.5*at(t,4.5,4.90))+'% 0 0 round 14px)'
+ $('hover').style.clipPath='inset(0 '+(64*(1-at(t,5.52,5.86)))+'% 0 0)'
+ $('detail').style.clipPath=t<3.5?'inset(0 '+(93.56*at(t,2.95,3.40))+'% 0 0 round 14px)':t>7.35&&t<7.82?'polygon(0 0,100% 0,100% '+(184+402*at(t,7.4,7.8))+'px,210px '+(184+402*at(t,7.4,7.8))+'px,210px 100%,0 100%)':'none'
+ $('diff').style.transform='translateY('+((1-states[4])*9)+'px)'
+ const aim=t<10.7?g:t<12.4?f:geometry.lines
+ const s=$('spot').style
+ s.left=(aim.x-4)+'px';s.top=(aim.y-3)+'px';s.width=(aim.width+8)+'px';s.height=(aim.height+6)+'px'
+ s.opacity=show(8.2,10.65)+show(11.17,11.99)+show(12.65,15.5)
+ let x=track[0][1],y=track[0][2]
+ for(let i=1;i<track.length;i++){
+  const [time,px,py]=track[i],v=at(t,track[i-1][0],time)
+  x+=(px-x)*v;y+=(py-y)*v
+ }
+ const travel=$('stem').getPointAtLength($('stem').getTotalLength()*(t%8)/8)
+ for(const key of ['flow','glow']){
+  $(key).setAttribute('cx',travel.x);$(key).setAttribute('cy',travel.y)
+ }
+ $('glow').setAttribute('opacity',.5+.45*Math.cos(t*Math.PI*1.5))
+ const press=Math.min(Math.abs(t-7.39),Math.abs(t-11.9))
+ const pulse=Math.max(t-11.9>=0?t-11.9:t-7.39,0)
+ // Give the pointer an arc between the rail, the branch label and the file.
+ y-=Math.sin(Math.PI*at(t,7.65,8.42))*47
+ x+=Math.sin(Math.PI*at(t,10.5,11.55))*24
+ const offset='translate('+(1.08*x)+'px,'+(1.08*y)+'px)'
+ $('pointer').style.transform=offset+' scale('+(1-.22*(1-clip(press/.18)))+')'
+ $('pointer').style.opacity=show(3.55,13.4)
+ $('ring').style.transform=offset+' scale('+(.18+at(pulse,0,.43))+')'
+ $('ring').style.opacity=pulse===0?0:1-at(pulse,.02,.43)
+}
+let start
+function play(now){start??=now;frame(((now-start)/1000)%16);requestAnimationFrame(play)}
+frame(0)
+if(!location.search.includes('still')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(play)
+</script>
+</html>
