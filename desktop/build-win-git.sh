@@ -24,9 +24,12 @@ download() {
     if curl --disable --fail --show-error --silent --location --proto '=https' \
         --proto-redir '=https' --connect-timeout 20 --max-time 150 --retry 1 \
         --output "$filename" "$mirror/$filename"; then
-      printf '%s  %s\n' "$expected" "$filename" | sha256sum --check -
-      tar -xJf "$filename"
-      return
+      if printf '%s  %s\n' "$expected" "$filename" | sha256sum --check -; then
+        tar -xJf "$filename" || return 1
+        return 0
+      fi
+      echo "Rejected unexpected contents for $filename from $mirror" >&2
+      rm -f -- "$filename"
     fi
   done
   return 1
@@ -34,7 +37,7 @@ download() {
 download "$git_src" f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f \
   https://mirrors.edge.kernel.org/pub/software/scm/git https://www.kernel.org/pub/software/scm/git
 download "$zlib_src" 4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c \
-  https://zlib.net https://zlib.net/fossils
+  https://github.com/madler/zlib/releases/download/v1.4 https://zlib.net https://zlib.net/fossils
 
 # Build the upstream CLI and static zlib only. No network transports, external
 # Git programs, shell, package manager, SSH client or system installation.
