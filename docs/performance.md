@@ -11,7 +11,9 @@ When you switch conversations, the question is how soon you can see the right br
 | First hover to file statistics | 10 | 26 ms | 39 ms | 39 ms |
 | Repeat hover to cached statistics | 10 | 1 ms | 1 ms | 1 ms |
 
-These are observations from one warm run on an Apple M4 with macOS 26.5.1, Node.js 22.21.1, Chrome 159 and the Git 2.56.1 executable built for the Mac package. The two first opens took 43 and 45 ms from branch delivery. Two samples are insufficient to characterize cold starts. Device load, filesystem, Git storage format, repository history and client behavior all matter.
+These are observations from one warm run on an Apple M4 with macOS 26.5.1, Node.js 22.21.1, Chrome 159 and the Git 2.56.1 reader built for the Mac package. Git 2.52.0 on the shell path created the fixture and wrote the commits. The two first opens took 43 and 45 ms from branch delivery. Two samples are insufficient to characterize cold starts. Device load, filesystem, Git storage format, repository history and client behavior all matter.
+
+Two additional stress runs after the stalled-read fix used the same reader. With Git 2.52.0 as the writer, median commit visibility was 22 ms. With Git 2.56.1 writing the fixture, it was 28 ms. Both had a 32 ms median for recognized chats. The second run started with packed branch references and took the ordinary Git path on switches. The different runs illustrate variability. They do not isolate the effect of the writer version.
 
 ## What the test does
 
@@ -44,6 +46,14 @@ npm run bench -- --stress
 ```
 
 The default run uses 60 switches and 30 commits. `--short` runs 20 switches and 10 commits. `--stress` runs 200 switches and 100 commits. A source checkout normally uses the local Git executable. To match the bundled binary on a clean Apple silicon checkout, run `node scripts/build-git.js` first and place its executable at `node_modules/dugite/git/bin/git` in that disposable checkout. Use `node -p "require('./git').GIT"` to check which executable the reader selected.
+
+## What happens if a read stalls?
+
+Run `node scripts/check-follow.js` after installing the test dependencies. The browser test holds back one history response until the sidebar cancels it. It then writes a real commit to the same branch. The timer runs from the end of that write to the matching row in the browser. This is a fault injection test, separate from the frame timings above.
+
+Before the fix, a local run waited 12.6 seconds for a background check to time out and retry. After the fix, the same test showed the commit in 13 ms during a blocked verification and 116 ms during a blocked automatic refresh. A change event can interrupt a verification immediately. An ordinary automatic read gets 96 ms to finish. Additional writes wait for the replacement read to finish so that a stream of commits cannot keep cancelling every request.
+
+The test also writes another commit during that replacement, hides the sidebar with a read pending and checks the latest tip when it returns. An unresponsive filesystem or a Git process that repeatedly fails can still slow a refresh.
 
 ## What keeps it responsive
 

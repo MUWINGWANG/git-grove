@@ -177,6 +177,7 @@ function resetDetail(){++ui.picked;ui.selected='';ui.detail=null;$('copyID').hid
 // refs, even on reconnect. Coalesce invalidations while a read or dialog is open.
 const liveHistory=(()=>{
  let stream=null,checkTimer,reconnectTimer,readTimer,queued=false,failures=0
+ let interruptTimer,grace=null,interrupted=false
  function active(){return ui.repo&&!ui.paused&&!document.hidden&&!window.groveHidden}
  function flush(){
    if(queued&&active()&&!ui.loading&&!document.querySelector('dialog[open]')){
@@ -184,9 +185,37 @@ const liveHistory=(()=>{
      refresh()
    }
  }
- function changed(){queued=true;flush()}
- function readStarted(){clearTimeout(readTimer);queued=false}
+ function clearInterrupt(){
+   clearTimeout(interruptTimer)
+   interruptTimer=null
+   grace=null
+ }
+ function changed(fromGit=false){
+   queued=true
+   // A commit should never sit behind a stalled verification. Give an
+   // ordinary read a short chance to finish, then replace it once. Further
+   // events coalesce until the replacement settles, even during a ref flood.
+   if(fromGit&&ui.loading&&grace!==null&&!interrupted&&!interruptTimer){
+     interruptTimer=setTimeout(()=>{
+       interruptTimer=null
+       if(!queued||!ui.loading||!active()||document.querySelector('dialog[open]'))return
+       interrupted=true
+       cancelRead()
+       flush()
+     },grace)
+   }
+   flush()
+ }
+ function readStarted(force,append,verify){
+   clearInterrupt()
+   clearTimeout(readTimer)
+   queued=false
+   // Preserve explicit refreshes, pagination and comparison commands.
+   if(!force&&!append)grace=verify?0:96
+ }
  function readFinished(failed){
+   clearInterrupt()
+   interrupted=false
    if(!failed){failures=0;return flush()}
    if(!active())return
    // Keep the last successful graph visible and avoid hammering a busy drive.
@@ -197,6 +226,9 @@ const liveHistory=(()=>{
    checkTimer=setTimeout(()=>{if(active()){changed();schedule(ms)}},ms)
  }
  function stop(){
+   if(grace!==null&&ui.loading)cancelRead()
+   clearInterrupt()
+   interrupted=false
    stream?.abort()
    stream=null
    clearTimeout(checkTimer);clearTimeout(reconnectTimer);clearTimeout(readTimer)
@@ -230,7 +262,7 @@ const liveHistory=(()=>{
          const {event}=JSON.parse(line)
          if(event==='fallback'){changed();return}
          if(event==='ready')schedule(45000)
-         if(event==='change'||event==='ready')changed()
+         if(event==='change'||event==='ready')changed(event==='change')
        }
      }
    }catch{
@@ -269,6 +301,7 @@ function cancelRead(){
  readingHistory=null
  ui.loading=false
  $('refresh').classList.remove('busy')
+ $('more').disabled=false
 }
 function verifiedSamePage(old,data){
  if(!old?.provisional||data.provisional||!ui.focused||data.all||data.more!==old.more)return false
@@ -292,7 +325,7 @@ function presentHistory(d,first,append=false){
 async function refresh(force=false,append=false,verify=false){
  if(!ui.repo)return ui.contextPending?openChoices('projects'):initialize()
  if(!force && (window.groveHidden||ui.loading||ui.paused||document.hidden||document.querySelector('dialog[open]')))return
- liveHistory.readStarted()
+ liveHistory.readStarted(force,append,verify)
  const request=++ui.request
  readingHistory?.abort()
  const controller=readingHistory=new AbortController()

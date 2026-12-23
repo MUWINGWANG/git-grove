@@ -24,6 +24,17 @@ async function run(){
       const original=window.fetch
       window.fetch=(url,options)=>{
         const q=JSON.parse(options?.body||'{}')
+        if(q.op==='history'&&window.block){
+          const block=window.block
+          block.reads++
+          if(block.reads<=2)return new Promise((resolve,reject)=>{
+            block.resume=()=>resolve(original(url,options))
+            options.signal.addEventListener('abort',()=>{
+              block.interrupts++
+              reject(new DOMException('Aborted','AbortError'))
+            },{once:true})
+          })
+        }
         if(q.op==='history'&&window.stall){
           window.stall=false
           window.stalled=true
@@ -117,8 +128,54 @@ async function run(){
     assert.equal(await page.evaluate(()=>window.stationaryRow.isConnected),true,'verification replaced the hovered row')
     assert.ok(await page.locator('#commitPreview').isVisible())
     assert.ok((await page.locator('#commitPreview').innerText()).includes('A verified update'))
+    // The same chat can receive a commit while an older refresh is stuck.
+    // Exercise both the delayed full verification and an ordinary live read.
+    for(const verify of [true,false]){
+      await page.evaluate(full=>{
+        window.stall=true
+        window.cancelled=false
+        void refresh(false,false,full)
+      },verify)
+      await page.waitForFunction(()=>window.stalled)
+      const subject=verify?'Update during verification':'Update during refresh'
+      f.save('fresh.txt',subject+'\n')
+      const nextId=f.commit(subject,'Sam','Show the latest commit immediately.')
+      const saved=Date.now()
+      await page.waitForFunction(id=>ui.data?.left.id===id&&!ui.loading,nextId,{timeout:2500})
+      console.log('New commit during a stalled '+(verify?'verification':'refresh'),Date.now()-saved,'ms')
+      assert.ok(await page.evaluate(()=>window.cancelled))
+      assert.equal(await page.locator('#rows .row').count(),await page.locator('#rows [data-node]').count())
+      assert.ok((await first()).includes(subject))
+      assert.equal(await page.locator('#sprig[data-retrying]').count(),0)
+      await page.waitForFunction(()=>!ui.data.provisional&&!ui.loading)
+    }
+    // A second write during the replacement must queue, not start a third
+    // competing read. Releasing the replacement should reveal the latest tip.
+    await page.evaluate(()=>{
+      window.block={reads:0,interrupts:0}
+      void refresh()
+    })
+    await page.waitForFunction(()=>window.block.reads===1)
+    f.save('batch.txt','One\n')
+    f.commit('First of a batch')
+    await page.waitForFunction(()=>window.block.reads===2)
+    f.save('batch.txt','One\nTwo\n')
+    const newest=f.commit('Second of a batch')
+    await page.waitForTimeout(320)
+    assert.deepEqual(await page.evaluate(()=>[window.block.reads,window.block.interrupts]),[2,1])
+    await page.evaluate(()=>{window.block.resume();window.block=null})
+    await page.waitForFunction(id=>ui.data?.left.id===id&&!ui.loading,newest)
+    // Going off screen must also free a blocked read before the next resume.
+    await page.evaluate(()=>{window.cancelled=false;window.stall=true;void refresh()})
+    await page.waitForFunction(()=>window.stalled)
+    await page.evaluate(()=>window.railActive(false))
+    assert.ok(await page.evaluate(()=>window.cancelled&&!ui.loading&&!document.getElementById('more').disabled))
+    f.save('batch.txt','One\nTwo\nThree\n')
+    const hidden=f.commit('Written while hidden')
+    await page.evaluate(()=>window.railActive(true))
+    await page.waitForFunction(id=>ui.data?.left.id===id&&!ui.loading,hidden)
     assert.deepEqual(errors,[])
-    console.log('PASS · same project, different chats, rapid switching, cancellation, quiet retry, binding, float and stationary hover through verification')
+    console.log('PASS · same project, different chats, rapid switching, stalled reads, burst coalescing, resume, quiet retry, binding, float and stationary hover through verification')
   }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{server.close();server.closeAllConnections();f.clean()})
