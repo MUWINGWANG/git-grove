@@ -2,6 +2,13 @@ name: Build Git Grove for Mac, Windows and Linux
 on:
   workflow_dispatch:
     inputs:
+      macos_runner:
+        description: Apple silicon build host
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+        default: macos-15
       draft_release:
         description: Attach verified downloads to a new draft release for manual review
         type: boolean
@@ -12,8 +19,8 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-15
-    timeout-minutes: 15
+    runs-on: ${{ inputs.macos_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
