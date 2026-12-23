@@ -56,10 +56,11 @@ async function run() {
   if(testing){
     const {x,y,width,height}=screen.getPrimaryDisplay().workArea
     const w=Math.max(318,Math.min(440,width-492))
-    fixture=new BrowserWindow({title:'Git Grove Test Agent',show:true,frame:false,
+    fixture=new BrowserWindow({title:'Git Grove Test Agent',show:false,frame:false,
       width:w,height:Math.min(650,height-72),x:x+Math.round((width-w)/2),y:y+24,
       webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
     fixture.setTitle('Git Grove Test Agent')
+    fixture.show()
   }
   Menu.setApplicationMenu(null)
   win = new BrowserWindow({
@@ -94,7 +95,7 @@ async function run() {
   target.pathname='/rail'
   target.searchParams.set('lang', chinese ? 'zh-CN' : 'en')
   secureWindow(win.webContents, target.origin)
-  panel=require('./panel').attach(win,testing,t)
+  panel=require('./panel').attach(win,testing,t,fixture)
   await win.loadURL(target.href)
   if (testing) {
     await require('./self-test')(win, sample, GIT, panel, fixture)

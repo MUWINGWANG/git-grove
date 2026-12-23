@@ -13,7 +13,7 @@ function logical(r){
   const q=screen.screenToDipPoint({x:r.x+r.width-1,y:r.y+r.height-1})
   return {x:p.x,y:p.y,width:q.x-p.x+1,height:q.y-p.y+1,active:r.active===true}
 }
-function attach(win,testing,t){
+function attach(win,testing,t,fixture){
   const file=path.join(app.getPath('userData'),'position.json')
   let preference={}
   if(!testing)try{preference=JSON.parse(fs.readFileSync(file,'utf8'))||{}}catch{}
@@ -180,9 +180,14 @@ function attach(win,testing,t){
   function watch(){
     if(closed)return
     const exe=path.join(process.resourcesPath,'host',process.platform==='win32'?'grove-host.exe':'grove-host')
-    const child=helper=spawn(exe,testing?['--test-pid',String(process.pid)]:[],
-      {stdio:['ignore','pipe','ignore'],windowsHide:true})
-    child.on('error',()=>{})
+    const args=testing?['--test-pid',String(process.pid)]:[]
+    if(testing&&process.platform==='win32'){
+      args.push(fixture.getNativeWindowHandle().readBigUInt64LE().toString())
+      console.log('Fixture visibility',fixture.isVisible(),fixture.isMinimized())
+    }
+    const child=helper=spawn(exe,args,
+      {stdio:['ignore','pipe',testing?'inherit':'ignore'],windowsHide:true})
+    child.on('error',error=>{if(testing)console.error('Host tracker error',error.code)})
     createInterface({input:child.stdout}).on('line',line=>{
       if(closed||child!==helper)return
       try{host=logical(JSON.parse(line))}catch{return}
@@ -191,8 +196,9 @@ function attach(win,testing,t){
       measured=true
       draw()
     })
-    child.on('close',()=>{
+    child.on('close',(code,signal)=>{
       if(closed||child!==helper)return
+      if(testing)console.error('Host tracker stopped',code,signal)
       measured=true;host=null
       draw()
       watchdog=setTimeout(watch,4000)

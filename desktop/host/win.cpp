@@ -40,6 +40,7 @@ static bool matchesProcess(DWORD pid) {
 
 class WindowsDesktop {
     HANDLE parent = parentProcess();
+    HWND fixture;
     HWND known = nullptr;
     DWORD knownPid = 0;
     static BOOL CALLBACK collect(HWND window, LPARAM param) {
@@ -50,31 +51,43 @@ class WindowsDesktop {
 
 public:
     using Id = HWND;
+    explicit WindowsDesktop(HWND testWindow) : fixture(testWindow) {
+        if (fixture) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(fixture, &pid);
+            std::fprintf(stderr, "Test window: parent=%d visible=%d iconic=%d pid=%lu\n",
+                         int(parent != nullptr), IsWindowVisible(fixture), IsIconic(fixture), pid);
+        }
+    }
     ~WindowsDesktop() { if (parent) CloseHandle(parent); }
     bool alive() const { return parent && WaitForSingleObject(parent, 0) == WAIT_TIMEOUT; }
     bool wait() const { return WaitForSingleObject(parent, 40) == WAIT_TIMEOUT; }
     Id foreground() const { return GetForegroundWindow(); }
     std::vector<Id> windows() const {
+        // The disposable test window belongs to the app itself and has no
+        // agent executable name. Identify it by its native handle and PID.
+        if (fixture) return {fixture};
         std::vector<Id> items;
         EnumWindows(collect, reinterpret_cast<LPARAM>(&items));
         return items;
     }
     Frame agent(Id window, unsigned long testPid) {
-        if (!IsWindowVisible(window) || IsIconic(window) || GetWindow(window, GW_OWNER) ||
-            (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return {};
+        if (!IsWindowVisible(window) || IsIconic(window)) return {};
+        if (testPid) {
+            if (window != fixture) return {};
+        } else if (GetWindow(window, GW_OWNER) ||
+                   (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return {};
         DWORD pid = 0;
         if (!GetWindowThreadProcessId(window, &pid) || !pid) return {};
         if (testPid) {
             if (pid != testPid) return {};
-            wchar_t name[64]{};
-            if (!GetWindowTextW(window, name, 64) || std::wcscmp(name, L"Git Grove Test Agent")) return {};
         } else if (window != known || pid != knownPid) {
             if (!matchesProcess(pid)) return {};
             known = window;
             knownPid = pid;
         }
         DWORD cloaked = 0;
-        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
+        if (!testPid && SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
             return {};
         RECT r{};
         // GetWindowRect can include an invisible resize border around maximized windows.
@@ -88,8 +101,17 @@ public:
 
 int main(int argc, char **argv) {
     unsigned long testPid;
-    if (!parseFixture(argc, argv, testPid)) return 2;
+    HWND fixture = nullptr;
+    if (argc == 4) {
+        if (!parseFixture(3, argv, testPid)) return 2;
+        char *end = nullptr;
+        errno = 0;
+        const auto handle = std::strtoull(argv[3], &end, 10);
+        if (!handle || errno || *end) return 2;
+        fixture = reinterpret_cast<HWND>(handle);
+    } else if (argc != 1) return 2;
+    else testPid = 0;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    WindowsDesktop desktop;
+    WindowsDesktop desktop(fixture);
     return track(desktop, testPid);
 }

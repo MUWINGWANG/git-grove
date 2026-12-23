@@ -37,7 +37,8 @@ module.exports = async function check(win, sample, git, panel, fixture) {
       if (await page(script)) return
       await delay(50)
     } while (Date.now() < deadline)
-    console.log('Window diagnostic',win.getBounds(),panel.position,panel.host)
+    console.log('Window diagnostic',win.getBounds(),panel.position,panel.host,'mask',panel.clip.length)
+    console.log('Viewport',await page('({width:innerWidth,history:document.querySelector(".history")?.offsetWidth,preview:!document.getElementById("commitPreview")?.hidden})'))
     console.log('Page diagnostic',await page('({mode:document.documentElement.dataset.grove,side:document.documentElement.dataset.actualSide,pressure:document.querySelector("#choiceError")?.textContent,rows:document.querySelectorAll(".row").length})'))
     throw new Error(message)
   }
@@ -99,8 +100,10 @@ module.exports = async function check(win, sample, git, panel, fixture) {
     contents.sendInputEvent({type,x,y,globalX:b.x+x,globalY:b.y+y,...buttons})
   }
   input('mouseMove',17,43)
-  await until('document.documentElement.dataset.grove==="list" && !!document.querySelector("#commitPreview:not([hidden]) button")',
-    'Stationary hover did not display the commit')
+  // The renderer can populate the preview before the window manager has
+  // delivered the new viewport size. Require both for the same hover.
+  await until('document.documentElement.dataset.grove==="list" && document.querySelector(".history").offsetWidth===209 && !!document.querySelector("#commitPreview:not([hidden]) button")',
+    'Stationary hover did not expand to 209 and display the commit')
   await side('left')
   assert.equal(await page('document.querySelector(".history").offsetWidth'),209)
   assert(await page('document.getElementById("commitPreview").textContent.includes("Updated sample")'))

@@ -8,7 +8,7 @@ const dist = path.join(__dirname, 'dist')
 const log = path.join(dist, 'self-test.log')
 fs.writeFileSync(log, 'Git Grove desktop smoke test\n')
 function run(exe, args, timeout) {
-  const result = spawnSync(exe, args, {encoding:'utf8', windowsHide:true, timeout})
+  const result = spawnSync(exe, args, {encoding:'utf8', windowsHide:!args.includes('--self-test'), timeout})
   const output = [result.stdout, result.stderr, result.error?.message].filter(Boolean).join('\n')
   const report = path.basename(exe) + ' exited ' + result.status + '\n' + output + '\n'
   fs.appendFileSync(log, report)
