@@ -139,6 +139,9 @@ test('worktree edits, objects and lock files are quiet, and closing the last vie
   })
   const first=await subscribe(t,repo),count=handles.size
   assert.ok(count>0)
+  if(process.platform==='darwin'||process.platform==='win32'){
+    assert.ok(count<=2,'native recursive ref watchers avoid one handle per namespace')
+  }
   const second=await subscribe(t,repo)
   assert.equal(handles.size,count)
   await first.close()

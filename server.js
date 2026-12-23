@@ -122,6 +122,15 @@ async function act(q){
     if(sequence&&sequence===focusSequence&&config.focus)config.focus(id)
     return {projects:projectList(),id}
   }
+  // A cold launch can restore an explicitly saved project without scanning
+  // other repositories first. Never accept a path from a project-id request.
+  if(q.op==='project'&&!active.has(q.repo)){
+    const saved=extras().find(p=>typeof p==='string'&&digest(p)===q.repo)
+    if(saved&&await resolvePath(saved)===saved){
+      if(!active.has(q.repo))remember(saved)
+      return {project:projectInfo(q.repo)}
+    }
+  }
   const dir=await projectDir(q.repo)
   if(q.op==='project')return {project:projectInfo(q.repo)}
   if(q.op==='path')return require('./git').byPath(dir,q)

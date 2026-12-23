@@ -49,6 +49,40 @@ async function git(dir,args,extra={}){
     '-c','log.mailmap=false','-c','core.attributesFile='+nullFile,...args],options)
   return stdout
 }
+// Ordinary checkouts need no subprocess to start watching. Let Git resolve
+// linked worktrees, submodules and alternate common directories itself.
+async function stat(file){
+  return fs.promises.lstat(file).catch(e=>{if(e.code!=='ENOENT'&&e.code!=='ENOTDIR')throw e})
+}
+const worktrees=new Map()
+async function metadata(dir){
+  const dot=path.join(dir,'.git')
+  const [entry,alternate]=await Promise.all([stat(dot),stat(path.join(dot,'commondir'))])
+  if(entry?.isDirectory()&&!alternate)return {worktree:dot,common:dot}
+  const fingerprint=entry?.isFile()?statKey(entry):''
+  const prior=worktrees.get(dir)
+  if(fingerprint&&prior?.fingerprint===fingerprint&&
+    prior.pointer===await stamp([path.join(prior.roots.worktree,'commondir')]))return prior.roots
+  const paths=(await git(dir,['rev-parse','--absolute-git-dir','--path-format=absolute','--git-common-dir'])).trimEnd().split(/\r?\n/)
+  ensure(paths.length===2&&paths.every(p=>path.isAbsolute(p)))
+  const roots={worktree:path.normalize(paths[0]),common:path.normalize(paths[1])}
+  if(fingerprint){
+    const pointer=await stamp([path.join(roots.worktree,'commondir')])
+    if(worktrees.size>=64)worktrees.delete(worktrees.keys().next().value)
+    worktrees.set(dir,{fingerprint,pointer,roots})
+  }
+  return roots
+}
+function statKey(s){return s?[s.dev,s.ino,s.mtimeMs,s.ctimeMs,s.size].join(':'):''}
+async function stamp(files){
+  return (await Promise.all(files.map(stat))).map(statKey).join('|')
+}
+// Fetching more parents of a shallow clone can alter the graph without
+// moving any refs. Include the boundary file in every version comparison.
+async function boundary(dir){
+  const {common}=await metadata(dir)
+  return stamp([path.join(common,'shallow'),path.join(common,'info','grafts')])
+}
 const isID=s=>typeof s==='string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s)
 async function optional(dir,args){
   try{return (await git(dir,args)).trim()} catch(e){if(e.code===1)return '';throw e}
@@ -89,15 +123,38 @@ async function refsFor(dir){
   const head={ref:headRef||'HEAD',id:headID,upstream:branches.find(b=>b.ref===headRef)?.upstream||''}
   return {branches,tags,sym,head,signature:digest(refText+'|'+headRef+'|'+headID)}
 }
+// The page is in child-before-parent order. Mark both ancestries in one pass,
+// using bit 4 for paths that already went through the common ancestor.
+// If a path leaves the page before convergence or Git can choose between
+// multiple merge bases, defer to Git rather than approximating the result.
+function comparePage(commits,left,right){
+  const marks=new Map([[left,1],[right,2]])
+  let ahead=0,behind=0,common=''
+  for(const {id,parents} of commits){
+    let mark=marks.get(id)
+    if(!mark)continue
+    marks.delete(id)
+    if(mark===1)ahead++
+    if(mark===2)behind++
+    if(mark===3){
+      if(common)return null
+      common=id
+      mark=7
+    }
+    for(const p of parents)marks.set(p,(marks.get(p)||0)|mark)
+  }
+  for(const value of marks.values())if(value!==7)return null
+  return {ahead,behind,common}
+}
 const batch=1500
 async function history(dir,q){
-  const {branches,tags,sym,head,signature}=await refsFor(dir)
+  const [{branches,tags,sym,head,signature},limits]=await Promise.all([refsFor(dir),boundary(dir)])
   const keys=branches.map(x=>x.ref)
   const left=(q.left && q.left!=='HEAD' && branches.find(x=>x.ref===q.left)) || (head.id?head:branches[0]) || head
   const def=chooseBase(keys,left.ref,sym)
   const base=branches.find(x=>x.ref===q.base)||branches.find(x=>x.ref===def)||{ref:'',id:''}
   const all=q.all===true
-  const version=digest(signature+JSON.stringify([left.ref,base.ref,all]))
+  const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits]))
   if(version===q.known)return {version,unchanged:true}
   const out={version,left,base,all,head,branches,tags,ahead:0,behind:0,common:'',commits:[],more:false}
   if(!left.id)return out
@@ -106,15 +163,8 @@ async function history(dir,q){
   const tips=[left.id]
   if(base.id && left.id!==base.id)tips.push(base.id)
   if(all)tips.push('--branches','--remotes')
-  const compare=base.id&&left.id!==base.id&&!offset
-  const [raw,counts,common]=await Promise.all([
-    git(dir,['log','--topo-order','--no-decorate','--no-notes','--no-show-signature',
-      '--format=%H%x00%P%x00%an%x00%at%x00%s','-z','--max-count='+(batch+1),'--skip='+offset,...tips,'--']),
-    compare?git(dir,['rev-list','--left-right','--count',left.id+'...'+base.id,'--']):'',
-    compare?optional(dir,['merge-base',left.id,base.id]):left.id===base.id?left.id:''
-  ])
-  if(counts) [out.ahead,out.behind]=counts.trim().split(/\s+/).map(Number)
-  out.common=common
+  const raw=await git(dir,['log','--topo-order','--no-decorate','--no-notes','--no-show-signature',
+    '--format=%H%x00%P%x00%an%x00%at%x00%s','-z','--max-count='+(batch+1),'--skip='+offset,...tips,'--'])
   const bits=raw.split('\0')
   for(let i=0;i+4<bits.length;i+=5){
     if(out.commits.length===batch){out.more=true;break}
@@ -122,6 +172,19 @@ async function history(dir,q){
     out.commits.push({id,parents:split(p),a,t:+t,s})
   }
   if(offset)return {version,commits:out.commits,more:out.more}
+  if(base.id===left.id)out.common=left.id
+  else if(base.id){
+    const comparison=comparePage(out.commits,left.id,base.id)
+    if(comparison)Object.assign(out,comparison)
+    else{
+      const [counts,common]=await Promise.all([
+        git(dir,['rev-list','--left-right','--count',left.id+'...'+base.id,'--']),
+        optional(dir,['merge-base',left.id,base.id])
+      ])
+      ;[out.ahead,out.behind]=counts.trim().split(/\s+/).map(Number)
+      out.common=common
+    }
+  }
   return out
 }
 function filesFromRaw(data){
@@ -144,10 +207,15 @@ function filesFromRaw(data){
   return files
 }
 const diffArgs=['diff-tree','--no-commit-id','--root','-r','-M','-l300','--no-ext-diff','--no-textconv','--ignore-submodules=none']
-async function commitInfo(dir,q){
-  ensure(isID(q.id))
-  const raw=await git(dir,['log','-1','--no-notes','--no-show-signature','--no-decorate','--format=%H%x00%P%x00%an%x00%at%x00%s%x00%b',q.id,'--'])
-  const [id,p,author,t,subject,body]=raw.split('\0')
+async function readComparison(dir,q){
+  // Have Git produce the first-parent diff in the same process as the
+  // message. A custom parent or branch range needs independent validation.
+  const combined=!q.parent&&q.range!==true
+  const raw=await git(dir,['log','-1','--no-notes','--no-show-signature','--no-decorate',
+    '--format=%H%x00%P%x00%an%x00%at%x00%s%x00%b',
+    ...(combined?[...diffArgs.slice(2),'--diff-merges=first-parent','--raw','--no-abbrev','--numstat','-z']:[]),
+    q.id,'--'])
+  const [id,p,author,t,subject,body]=raw.split('\0',6)
   ensure(id===q.id,'无法找到该提交。')
   const parents=split(p)
   const parent=q.parent||parents[0]||''
@@ -163,11 +231,35 @@ async function commitInfo(dir,q){
     if(!coAuthors.some(a=>a.name===name && a.email===email))coAuthors.push({name,email})
     return false
   })
-  return {id,parents,parent,author,time:+t,subject,co,coAuthors,body:rest.join('\n').trim(),range:q.range===true}
+  const metadataLength=id.length+p.length+author.length+t.length+subject.length+body.length+6
+  const diff=combined?raw.slice(metadataLength).replace(/^\r?\n/,''):
+    await git(dir,[...diffArgs,'--raw','--no-abbrev','--numstat','-z',...[parent,id].filter(Boolean),'--'])
+  return {id,parents,parent,author,time:+t,subject,co,coAuthors,body:rest.join('\n').trim(),range:q.range===true,
+    files:filesFromRaw(diff)}
 }
-async function changes(dir,commit){
-  const revs=[commit.parent,commit.id].filter(Boolean)
-  return filesFromRaw(await git(dir,[...diffArgs,'--raw','--no-abbrev','--numstat','-z',...revs,'--']))
+// Reuse a recently hovered commit when inspecting it or opening a file.
+// Never retain branch membership, remote URLs or failed requests.
+const recent=new Map(),reading=new Map()
+function comparison(dir,q){
+  ensure(isID(q.id)&&(!q.parent||isID(q.parent)))
+  const key=JSON.stringify([dir,q.id,q.parent||'',q.range===true])
+  if(!reading.has(key))reading.set(key,loadComparison(dir,q).finally(()=>reading.delete(key)))
+  return reading.get(key)
+}
+async function loadComparison(dir,q){
+  const {worktree,common}=await metadata(dir)
+  const state=await stamp([path.join(common,'config'),path.join(worktree,'config.worktree'),
+    path.join(common,'shallow'),path.join(common,'info','grafts'),path.join(common,'info','attributes'),path.join(dir,'.gitattributes')])
+  const key=JSON.stringify([dir,common,state,q.id,q.range===true])
+  const prior=recent.get(key)
+  if(prior&&Date.now()-prior.time<15000 &&
+    (q.parent?prior.value.parent===q.parent:!q.range&&prior.value.parent===(prior.value.parents[0]||'')))return prior.value
+  const value=await readComparison(dir,q)
+  if(value.files.length<=512&&value.body.length<65536&&JSON.stringify(value).length<=256*1024){
+    if(recent.size>=32)recent.delete(recent.keys().next().value)
+    recent.set(key,{value,time:Date.now()})
+  }
+  return value
 }
 async function byPath(dir,q){
   ensure(typeof q.path==='string'&&q.path.length>0&&q.path.length<2048&&!q.path.includes('\0')&&!q.path.includes('..')&&!path.isAbsolute(q.path),'请输入仓库内的相对路径。')
@@ -189,20 +281,19 @@ async function githubCommitUrl(dir,id){
 const inspecting=new Map()
 async function details(dir,q){
   ensure(isID(q.id)&&(!q.parent||isID(q.parent)))
-  const key=JSON.stringify([dir,q.id,q.parent||'',q.range===true])
+  const key=JSON.stringify([dir,q.id,q.parent||'',q.range===true,q.preview===true])
   if(!inspecting.has(key)){
     inspecting.set(key,readDetails(dir,q).finally(()=>inspecting.delete(key)))
   }
   return inspecting.get(key)
 }
 async function readDetails(dir,q){
-  const commit=await commitInfo(dir,q)
-  const [files,contains,githubUrl]=await Promise.all([
-    changes(dir,commit),
-    git(dir,['for-each-ref','--contains='+q.id,'--format=%(refname)','refs/heads/main','refs/remotes/origin/main','refs/heads/master','refs/remotes/origin/master']),
-    githubCommitUrl(dir,commit.id)
+  const [commit,contains,githubUrl]=await Promise.all([
+    comparison(dir,q),
+    q.preview===true?'':git(dir,['for-each-ref','--contains='+q.id,'--format=%(refname)','refs/heads/main','refs/remotes/origin/main','refs/heads/master','refs/remotes/origin/master']),
+    githubCommitUrl(dir,q.id)
   ])
-  return {...commit,files,contains:contains.trim().split('\n').filter(Boolean),githubUrl}
+  return {...commit,contains:contains.trim().split('\n').filter(Boolean),githubUrl}
 }
 async function imageAt(dir,id,mode){
   if(!isID(id)||!mode.startsWith('100'))return null
@@ -216,9 +307,8 @@ async function imageAt(dir,id,mode){
 }
 async function fileDiff(dir,q){
   ensure(Number.isSafeInteger(q.index)&&q.index>=0)
-  const commit=await commitInfo(dir,q)
-  const files=await changes(dir,commit)
-  const f=files[q.index]
+  const commit=await comparison(dir,q)
+  const f=commit.files[q.index]
   ensure(f,'变更文件不存在，请重新选择提交。')
   if(f.binary){
     if(/\.(png|webp|jpg|jpeg|gif)$/i.test(f.name)){
@@ -237,4 +327,4 @@ async function fileDiff(dir,q){
     throw err
   }
 }
-module.exports={GIT,git,byPath,ensure,UserError,resolvePath,history,details,fileDiff,digest,filesFromRaw,chooseBase}
+module.exports={GIT,git,metadata,byPath,ensure,UserError,resolvePath,history,details,fileDiff,digest,filesFromRaw,chooseBase}

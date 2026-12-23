@@ -1,6 +1,6 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path')
-const {git}=require('./git')
+const {metadata}=require('./git')
 
 // A stream carries invalidations only. History remains the source of truth.
 // Share subscriptions between windows and cap both streams and directory handles.
@@ -75,9 +75,13 @@ function createGroup(dir){
     if(prev?.ino===st.ino&&prev.dev===st.dev)return
     if(prev)forget(base)
     if(handles.size>=maxDirectories)throw Error('Watch limit')
-    const watcher=fs.watch(base,{persistent:false},(event,name)=>{
+    // macOS and Windows support native subtree notifications. Only recurse
+    // into refs; the object store and working files can be much larger.
+    const recursive=kind==='refs'&&(process.platform==='darwin'||process.platform==='win32')
+    const watcher=fs.watch(base,{persistent:false,recursive},(event,name)=>{
       if(stopped||handles.get(base)?.watcher!==watcher)return
-      if(!name||name!==path.basename(name)||name==='.'||name==='..')return fail()
+      if(!name||path.isAbsolute(name)||name==='.'||name==='..')return fail()
+      if(!recursive&&name!==path.basename(name))return fail()
       if(name.endsWith('.lock'))return
       let child=''
       if(kind==='root'){
@@ -86,8 +90,8 @@ function createGroup(dir){
         else if(name==='commondir'||name===path.basename(base))return fail()
         else if(!['HEAD','packed-refs','config','config.worktree','shallow'].includes(name))return
       }else if(kind==='refs'){
-        if(!['heads','remotes','tags'].includes(name))return
-        child='tree'
+        if(!['heads','remotes','tags'].includes(name.split(path.sep,1)[0]))return
+        if(!recursive)child='tree'
       }else if(kind==='reftable'){
         if(name!=='tables.list')return
       }else if(event==='rename')child='tree'
@@ -103,7 +107,7 @@ function createGroup(dir){
     if(kind==='root'){
       await attach(path.join(base,'refs'),'refs')
       await attach(path.join(base,'reftable'),'reftable')
-    }else if(kind==='refs'){
+    }else if(kind==='refs'&&!recursive){
       for(const ref of ['heads','remotes','tags'])await attach(path.join(base,ref),'tree')
     }else if(kind==='tree'){
       const entries=await fs.promises.readdir(base,{withFileTypes:true})
@@ -115,7 +119,7 @@ function createGroup(dir){
   // Coalesce a Git transaction. Keep the first deadline even under a continuous
   // stream of updates. Reconcile only affected paths, not every ref at each push.
   function schedule(){
-    if(!stopped&&!busy&&!timer&&dirty)timer=setTimeout(()=>flush().catch(fail),55)
+    if(!stopped&&!busy&&!timer&&dirty)timer=setTimeout(()=>flush().catch(fail),12)
   }
   async function flush(){
     timer=null
@@ -129,11 +133,9 @@ function createGroup(dir){
     schedule()
   }
   async function start(){
-    const raw=await git(dir,['rev-parse','--absolute-git-dir','--path-format=absolute','--git-common-dir'])
-    const roots=raw.trimEnd().split(/\r?\n/)
-    if(roots.length!==2||!roots.every(p=>path.isAbsolute(p)))return fail()
-    privateRoot=path.normalize(roots[0])
-    for(const p of new Set([privateRoot,path.normalize(roots[1])]))await attach(p,'root')
+    const {worktree,common}=await metadata(dir)
+    privateRoot=worktree
+    for(const p of new Set([worktree,common]))await attach(p,'root')
     if(stopped)return
     group.ready=true
     write(line('ready'))

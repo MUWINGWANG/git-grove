@@ -17,7 +17,7 @@ test('a no-op refresh takes one ref snapshot, including detached HEAD',async t=>
   let calls=0
   const instrumented=(...args)=>{calls++;return exec(...args)}
   const fn=child.execFile
-  const {history,details}=(()=>{
+  const {history,details,fileDiff,digest}=(()=>{
     child.execFile=Object.assign(function(){},{[promisify.custom]:instrumented})
     try{return require('../git')}finally{child.execFile=fn}
   })()
@@ -41,5 +41,71 @@ test('a no-op refresh takes one ref snapshot, including detached HEAD',async t=>
   calls=0
   const [c,d]=await Promise.all([details(root,{id:b.head.id}),details(root,{id:b.head.id})])
   assert.deepEqual(c,d)
-  assert.equal(calls,4,'hover and click must share one in-flight detail load')
+  assert.ok(calls<=3,'concurrent clicks must share one detail load')
+  fs.writeFileSync(path.join(root,'sample'),'Updated\n')
+  run('add','sample')
+  run('commit','-qm','Next snapshot','-m',credit)
+  assert.equal(run('log','-1','--format=%B'),'Next snapshot\n\n'+credit)
+  calls=0
+  const h=await history(root,{})
+  assert.deepEqual([h.ahead,h.behind,h.common],[1,0,a.head.id])
+  assert.equal(calls,2,'the graph already identifies the unique common ancestor')
+  const id=h.head.id
+  calls=0
+  const preview=await details(root,{id,preview:true})
+  assert.equal(preview.files[0].name,'sample')
+  assert.ok(calls<=2,'a hover should not walk branch ancestry')
+  calls=0
+  const patch=await fileDiff(root,{id,parent:preview.parent,index:0})
+  assert.match(patch.patch,/Updated/)
+  assert.equal(calls,1,'opening a diff should reuse the file list from hover')
+  run('branch','-f','main',id)
+  calls=0
+  const current=await details(root,{id})
+  assert.ok(current.contains.includes('refs/heads/main'))
+  assert.deepEqual(current.files,preview.files)
+  assert.ok(calls<=2,'only origin and branch membership are mutable')
+  run('branch','-f','main',a.head.id)
+  assert.ok(!(await details(root,{id})).contains.includes('refs/heads/main'))
+  await assert.rejects(details(root,{id,parent:id}))
+  calls=0
+  const {watch}=require('../watch')
+  const stream=new (require('node:events').EventEmitter)()
+  stream.writeHead=()=>{}
+  await new Promise((resolve,reject)=>{
+    stream.write=value=>{if(value.trim())resolve();return true}
+    stream.end=()=>reject(Error('unable to watch local repository'))
+    watch(fs.realpathSync(root),stream)
+  })
+  stream.emit('close')
+  assert.equal(calls,0,'watching an ordinary .git directory needs no Git subprocess')
+  const {configure,act}=require('../server')
+  const dir=fs.realpathSync(root)
+  fs.writeFileSync(path.join(root,'projects.json'),JSON.stringify([dir]))
+  configure({folder:root,manualOnly:true})
+  const repo=digest(dir)
+  assert.equal((await act({op:'project',repo})).project.id,repo)
+  await assert.rejects(act({op:'project',repo:digest(path.dirname(dir))}))
+  assert.equal(calls,0,'restoring a saved project needs no Git subprocess')
+
+  // Changing history boundaries must invalidate both the graph and file list
+  // even if the branch tip stayed put.
+  const clone=fs.mkdtempSync(path.join(os.tmpdir(),'grove-shallow-'))
+  t.after(()=>fs.rmSync(clone,{recursive:true,force:true}))
+  run('branch','-f','main',id)
+  run('clone','-q','--no-local','--depth=1','--branch=main',root,clone)
+  const shallow=await history(clone,{})
+  assert.deepEqual(shallow.commits[0].parents,[])
+  assert.deepEqual((await details(clone,{id})).parents,[])
+  run('-C',clone,'fetch','-q','--unshallow')
+  const deeper=await history(clone,{known:shallow.version})
+  assert.deepEqual(deeper.commits[0].parents,[a.head.id])
+  assert.deepEqual((await details(clone,{id})).parents,[a.head.id])
+
+  const linked=path.join(root,'linked')
+  run('worktree','add','-q','-b','linked',linked)
+  const last=await history(linked,{})
+  calls=0
+  assert.equal((await history(linked,{known:last.version})).unchanged,true)
+  assert.equal(calls,1,'stable linked worktrees should also use just one ref snapshot')
 })
