@@ -102,7 +102,7 @@ async function render(browser){
  for(const t of [0,4,6,9,13.5])await frame(t,path.join(work,'sample-'+t+'.png'))
  assert.deepEqual(errors,[])
  if(process.argv.includes('--sample'))return
- await frame(0,'docs/git-grove.png')
+ await frame(0,'review/git-grove-comparison.png')
  const pages=[page]
  for(let i=1;i<3;i++){
   const mirror=await browser.newPage({viewport:{width:W,height:H},reducedMotion:'reduce'})
@@ -132,7 +132,6 @@ async function encode(pages){
   const file=path.join(folder,'grove.gif')
   ff('-i',palette,'-lavfi','paletteuse=dither=none:diff_mode=rectangle','-loop','0',file)
   assert(fs.statSync(file).size<10*1024*1024,'README cover too large')
-  fs.copyFileSync(file,'docs/git-grove.gif')
   fs.copyFileSync(file,'review/git-grove-motion.gif')
   console.log('16s loop · 400 frames ·',fs.statSync(file).size,'bytes')
  }finally{

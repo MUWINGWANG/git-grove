@@ -6,19 +6,19 @@
 
 > The Mac app has an ad hoc signature and is not notarized. The Windows installer is unsigned. Your system may block installation or launch.
 
-**Your coding agent says “done.” What changed, and did it reach `main`?**
+**Your agent says “done.” What changed in each commit?**
 
-Git Grove puts a read-only Git graph beside your AI chat. If you build software in Codex and rarely open an IDE, you can check the actual commits without leaving the conversation.
+Git Grove puts a read-only Git history beside the conversation. Hover over a dot to read one commit. Click to see the files and the exact lines that changed. Switch to another recognized chat and the sidebar follows its branch or worktree, leaving your checkout alone.
 
-![A 16-second walkthrough. A watering counter changes four files on feature/streak. The commit has yet to reach main. Opening calendar.js reveals the new label.](docs/git-grove.gif)
+[![One watering request becomes three commits. A second conversation switches the graph to plant search, where another commit lands.](docs/git-grove.gif)](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4)
 
-[View a still image](docs/git-grove.png)
+[Watch the 30-second demo](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4) · [View the poster](docs/git-grove.png) · [Set up your agent](docs/agents.md)
 
 ## Who it’s for
 
-- **Product managers, designers and founders who build by prompting.** Before a demo, check which files changed and whether the new feature made it into your main branch.
-- **Developers who work in an agent window.** Follow a commit from its summary to the exact lines it changed without opening a separate IDE.
-- **People running several agents in parallel.** Compare branches and worktrees to see which commits each branch contains and where the histories split.
+- **People who build by prompting.** A feature can span several commits. See which one added the behavior, which one changed the interface and which one added a test.
+- **Developers running parallel agents.** Move between conversations without losing track of which branch you are reviewing. Check a diff before asking the agent for the next change.
+- **Anyone preparing a demo or review.** Check whether a commit is in `main` and whether the local record of a remote branch includes it.
 
 ## Install
 
@@ -36,7 +36,27 @@ Git Grove puts a read-only Git graph beside your AI chat. If you build software 
 2. Bring your agent to the front and leave space on one side. The graph follows the height of the agent window. Drag the top handle to either outside edge of the agent window to switch sides. Hover over the line to expand the list.
 3. To move the list freely and keep it expanded, click the handle or **⋯** and choose **Float**. Choose **Auto**, **Dock left** or **Dock right** to reattach.
 
-On Windows and Linux, the tracker recognizes supported Codex, ChatGPT and Claude desktop windows. **Linux docking requires X11 or an agent running through XWayland.** Use **Float** for a native Wayland agent. Its window position is unavailable to the X11 tracker.
+**Linux docking requires X11 or an agent visible through XWayland.** Use **Float** for a native Wayland-only agent.
+
+## Follow the current conversation
+
+| Where you work | What the sidebar can follow |
+| --- | --- |
+| Codex desktop | A uniquely named local thread, its recorded branch or its linked worktree |
+| Cursor | The selected composer when available, otherwise the active local workspace |
+| Claude Code | A matching named session in a supported terminal, or the folder reported by a prompt hook |
+| VS Code, Windsurf, Trae, Antigravity, Zed | The matching workspace. A [VSIX extension](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Editor.vsix) is available for compatible editors. |
+| ChatGPT and Claude desktop | Window docking and manual branch links |
+
+On Mac, **Manual → Allow window titles…** opens the system permission request. macOS may require Screen Recording permission for window titles. You can keep manual selection instead. On Windows and Linux, add your trusted projects in Git Grove first.
+
+If Git Grove lacks enough information, choose the project and branch and use **⋯ → Link branch to chat** or **Link branch to window**. A window link can cover more than one conversation. **Follow active chat** can be turned off. [Setup, privacy and optional hooks](docs/agents.md) · [Download the hook](https://github.com/MUWINGWANG/git-grove/releases/latest/download/git-grove-agent.cjs)
+
+## How fast is it?
+
+On one Apple M4, the graph showed a new local commit in **23 ms** at the median across 100 updates. Switching between two recognized chats took **32 ms** at the median across 200 switches. The second measurement starts when Git Grove receives the window title. It excludes the time the OS and agent take to expose the change.
+
+The test used Chrome, the production sidebar, the bundled Git executable and a local fixture with 5,000 seed commits and 334 remote-tracking refs. These are warm runs. Large diffs, cold repositories, disk activity and different clients can change the results. [Measurements and reproduction steps](docs/performance.md)
 
 ## Read a change
 
@@ -63,9 +83,9 @@ Use the branch name at the bottom to compare two branches. Search by author, sub
 
 Use trusted repositories. The app serves its UI on `127.0.0.1` (port 17643 on Mac, an automatically assigned port on Windows and Linux) and stores project paths and temporary connection information locally. Keep local access links private. Opening a GitHub commit link takes you to GitHub.
 
-Docking uses application identity, focus and window bounds. Git Grove does not read your conversations. When you change repositories in your agent, switch projects in Git Grove too. The interface uses English by default and Chinese on Chinese-language systems. Commit messages and file names always retain their original text.
+Docking uses the foreground application and window bounds. Chat matching uses recognized window titles and selected local client metadata. Git Grove does not capture screen images or scan transcripts. The optional hook discards prompt text locally. The demo uses sample conversations and the actual Git Grove interface with a disposable repository. The interface uses English by default and Chinese on Chinese-language systems. Commit messages and file names always retain their original text.
 
-History loads in batches of 1,500 commits. Text diffs are limited to 2 MB or 14,000 lines per file, and image previews to 6 MB each.
+Focused history starts with 128 commits and loads up to 1,500 more at a time. A slow first read can show a verified prefix while Git orders the graph. Text diffs are limited to 2 MB or 14,000 lines per file, and image previews to 6 MB each.
 
 ## Build from source
 
@@ -108,7 +128,7 @@ codex plugin marketplace add ./review/git-grove-plugins
 codex plugin add git-grove@git-grove-local
 ```
 
-Install development dependencies with `npm ci`. The browser checks use Google Chrome. Run `npm run check` for interaction and transparency checks on macOS. With FFmpeg installed, `npm run poster` rebuilds the looping GIF and a self-contained HTML animation from a disposable Git repository.
+Install development dependencies with `npm ci`. The browser checks use Google Chrome. Run `npm run check` for interaction and transparency checks on macOS. Run `npm run bench -- --stress` for a temporary benchmark repository. Use `npm run package:bridge` on macOS with zip and unzip to build the optional integrations. The standalone `npm run poster` example uses FFmpeg to create an earlier branch-comparison walkthrough.
 
 </details>
 
