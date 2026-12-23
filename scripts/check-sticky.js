@@ -27,7 +27,9 @@ async function check(browser,url,compact){
       window.webkit={messageHandlers:{gitGrove:{postMessage(){}}}}
       window.addEventListener('pointermove',e=>{
         window.railEnter()
-        window.railPointer?.(e.clientY)
+        // RailPointer sends null over a detail panel, even at the same y.
+        const r=document.querySelector('.history').getBoundingClientRect()
+        window.railPointer?.(e.clientX>=r.left&&e.clientX<r.right?e.clientY:null)
       })
     })
     await p.goto(url,{timeout:60000})
@@ -86,11 +88,82 @@ async function check(browser,url,compact){
     assert.deepEqual(errors,[])
   }finally{await p.close()}
 }
+// Hold Git replies and advance only the renderer clock. An overloaded machine
+// must still show commit text immediately and discard obsolete selections.
+async function checkRapidHover(browser,url){
+  const p=await browser.newPage({viewport:{width:591,height:520}})
+  try{
+    await p.addInitScript(()=>{window.webkit={messageHandlers:{gitGrove:{postMessage(){}}}}})
+    const start=new Date('2026-06-15T00:00:00Z')
+    await p.clock.install({time:start})
+    await p.goto(url,{timeout:60000})
+    await p.locator('#git-row-0').waitFor()
+    await p.clock.pauseAt(new Date(+start+120000))
+    await p.evaluate(()=>{
+      window.requests=[]
+      window.grove={request:q=>new Promise(resolve=>requests.push({id:q.id,resolve}))}
+      window.point=i=>{
+        const row=document.getElementById('git-row-'+i).getBoundingClientRect()
+        window.railPointer(row.top+row.height/2)
+      }
+      window.railEnter()
+      point(0)
+    })
+    await p.clock.runFor(100)
+    const shown=i=>p.evaluate(i=>!document.getElementById('commitPreview').hidden &&
+      document.getElementById('commitPreview').textContent.includes(ui.data.commits[ui.view[i]].s),i)
+    assert(await shown(0),'show the local subject within 100 ms, before any Git reply')
+    await p.clock.runFor(100)
+    for(const i of [1,2,3,4]){
+      await p.evaluate(i=>point(i),i)
+      assert(await shown(i),'reflect the current row before the next Git reply')
+      await p.clock.runFor(100)
+    }
+    assert.equal(await p.evaluate(()=>requests.length),2,'bound outstanding hover work')
+    await p.evaluate(()=>requests[0].resolve({error:'obsolete'}))
+    await p.clock.runFor(10)
+    assert(await p.evaluate(()=>requests.length===3&&requests[2].id===ui.data.commits[ui.view[4]].id))
+    assert(await shown(4),'a stale reply must not replace the current row')
+    assert(!await p.locator('#commitPreview').getByText('obsolete').count())
+    const visibility=await p.evaluate(()=>{
+      const events=[]
+      window.groveVisibilityChanged=()=>events.push(window.groveHidden)
+      window.railActive(false)
+      window.railActive(true)
+      return events
+    })
+    assert.deepEqual(visibility,[true,false])
+    const switched=await p.evaluate(async()=>{
+      const original=ui.repo
+      const project={id:'e'.repeat(24),name:'New',group:'d'.repeat(24),path:'/sample'}
+      const calls=[]
+      let respond
+      window.grove.request=q=>{
+        if(q.op==='history')return new Promise(()=>{})
+        calls.push(q.op)
+        if(q.op==='project')return new Promise(resolve=>{respond=resolve})
+        return {projects:ui.projects}
+      }
+      const slow=window.switchGroveProject(project.id)
+      await window.switchGroveProject(original)
+      respond?.({project})
+      await slow
+      const kept=ui.repo===original
+      const current=window.switchGroveProject(project.id)
+      respond?.({project})
+      await current
+      return {calls,kept,changed:ui.repo===project.id,group:ui.projects.find(p=>p.id===project.id)?.group}
+    })
+    assert.deepEqual(switched,{calls:['project','project'],kept:true,changed:true,group:''})
+    console.log('PASS · immediate preview, bounded requests, latest hover wins, hide and resume, fast project switching')
+  }finally{await p.close()}
+}
 ;(async()=>{
   const url=(await start()).replace('/#','/rail#')
   const browser=await chromium.launch({channel:'chrome',headless:true})
   const failures=[]
   try{
+    await checkRapidHover(browser,url)
     for(const compact of [true,false]){
       const label=compact?'compact':'list'
       try{

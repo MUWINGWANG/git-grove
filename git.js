@@ -59,20 +59,32 @@ function chooseBase(list,head,sym=''){
     .find(x=>x && x!==head && list.includes(x))||''
 }
 function split(s){return s?s.split(' '):[]}
+// Include HEAD in the same snapshot. A separate symbolic-ref is only needed
+// for an unborn branch or older versions of Git without root ref support.
+let supportsRootRefs=true
 async function refsFor(dir){
-  const [refText,headRef,headID]=await Promise.all([
-    git(dir,['for-each-ref','--sort=-committerdate','--format=%(refname)%00%(objectname)%00%(symref)%00%(*objectname)%00%(upstream)','refs/heads','refs/remotes','refs/tags']),
-    optional(dir,['symbolic-ref','-q','HEAD']),
-    optional(dir,['rev-parse','--verify','-q','HEAD'])
-  ])
+  const args=['for-each-ref','--sort=-committerdate','--format=%(refname)%00%(objectname)%00%(symref)%00%(*objectname)%00%(upstream)']
+  const namespaces=['refs/heads','refs/remotes','refs/tags']
+  let refText,headRef='',headID=''
+  if(supportsRootRefs){
+    try{refText=await git(dir,[...args,'--include-root-refs','HEAD',...namespaces])}
+    catch(e){if(e.code!==129)throw e;supportsRootRefs=false}
+  }
+  if(refText===undefined)refText=await git(dir,[...args,...namespaces])
   let sym=''
   const branches=[], tags=[]
   for(const row of refText.trimEnd().split('\n')){
     const [ref,id,link,peeled,upstream]=row.split('\0')
     if(!ref)continue
+    if(ref==='HEAD'){headRef=link||'HEAD';headID=id;continue}
     if(link){if(ref==='refs/remotes/origin/HEAD')sym=link;continue}
     if(ref.startsWith('refs/tags/'))tags.push({ref,id:peeled||id})
     else branches.push({ref,id,upstream})
+  }
+  if(!headID){
+    headRef=await optional(dir,['symbolic-ref','-q','HEAD'])
+    headID=branches.find(b=>b.ref===headRef)?.id||''
+    if(!headRef||!supportsRootRefs)headID=await optional(dir,['rev-parse','--verify','-q','HEAD'])
   }
   const head={ref:headRef||'HEAD',id:headID,upstream:branches.find(b=>b.ref===headRef)?.upstream||''}
   return {branches,tags,sym,head,signature:digest(refText+'|'+headRef+'|'+headID)}
@@ -94,11 +106,12 @@ async function history(dir,q){
   const tips=[left.id]
   if(base.id && left.id!==base.id)tips.push(base.id)
   if(all)tips.push('--branches','--remotes')
+  const compare=base.id&&left.id!==base.id&&!offset
   const [raw,counts,common]=await Promise.all([
     git(dir,['log','--topo-order','--no-decorate','--no-notes','--no-show-signature',
       '--format=%H%x00%P%x00%an%x00%at%x00%s','-z','--max-count='+(batch+1),'--skip='+offset,...tips,'--']),
-    base.id&&!offset?git(dir,['rev-list','--left-right','--count',left.id+'...'+base.id,'--']):'',
-    base.id&&!offset?optional(dir,['merge-base',left.id,base.id]):''
+    compare?git(dir,['rev-list','--left-right','--count',left.id+'...'+base.id,'--']):'',
+    compare?optional(dir,['merge-base',left.id,base.id]):left.id===base.id?left.id:''
   ])
   if(counts) [out.ahead,out.behind]=counts.trim().split(/\s+/).map(Number)
   out.common=common
@@ -171,7 +184,18 @@ async function githubCommitUrl(dir,id){
   if(owner.endsWith('-')||!repo||repo==='.'||repo==='..')return ''
   return 'https://github.com/'+owner+'/'+repo+'/commit/'+id
 }
+// A click shortly after hover can ask for the same files before Git finishes.
+// Don't keep a completed answer: branch containment can change at any time.
+const inspecting=new Map()
 async function details(dir,q){
+  ensure(isID(q.id)&&(!q.parent||isID(q.parent)))
+  const key=JSON.stringify([dir,q.id,q.parent||'',q.range===true])
+  if(!inspecting.has(key)){
+    inspecting.set(key,readDetails(dir,q).finally(()=>inspecting.delete(key)))
+  }
+  return inspecting.get(key)
+}
+async function readDetails(dir,q){
   const commit=await commitInfo(dir,q)
   const [files,contains,githubUrl]=await Promise.all([
     changes(dir,commit),

@@ -33,10 +33,14 @@
    sizing();draw();redraw()
    if(mode==='list')window.grovePreview?.resume()
  }
+ function cancelEnter(){
+   clearTimeout(enterTimer)
+   enterTimer=undefined
+ }
  function fold(){
    if(free()||dragging)return
    menu.hidden=true
-   clearTimeout(enterTimer);clearTimeout(leaveTimer)
+   cancelEnter();clearTimeout(leaveTimer)
    pinned=false;pinStyle()
    if(main.classList.contains('inspect'))$('back').click()
    change('line')
@@ -47,13 +51,16 @@
  }
  function startHover(){
    hovered=true;clearTimeout(focusTimer);clearTimeout(leaveTimer)
-   if(stage()==='line'&&!overGrip&&!dragging){
-     clearTimeout(enterTimer)
-     enterTimer=setTimeout(()=>{if(!overGrip&&!dragging)change('list')},210)
+   // AppKit and the DOM can both announce entry. Keep the first deadline.
+   if(stage()==='line'&&!overGrip&&!dragging&&enterTimer===undefined){
+     enterTimer=setTimeout(()=>{
+       enterTimer=undefined
+       if(hovered&&!overGrip&&!dragging&&!window.groveHidden)change('list')
+     },65)
    }
  }
  function endHover(){
-   hovered=false;clearTimeout(enterTimer);clearTimeout(leaveTimer)
+   hovered=false;cancelEnter();clearTimeout(leaveTimer)
    window.grovePreview?.leave()
    if(dragging||free()||pinned||stage()!=='list'||main.classList.contains('inspect')||document.querySelector('dialog[open]'))return
    leaveTimer=setTimeout(()=>{
@@ -79,14 +86,14 @@
    if(dragging)return
    const wasGrip=overGrip
    overGrip=y!=null&&y>=0&&y<32
-   if(overGrip)clearTimeout(enterTimer)
+   if(overGrip)cancelEnter()
    else if(wasGrip&&y!=null&&stage()==='line')startHover()
    window.grovePreview.pointer(y)
  }
  window.railDrag=active=>{
    dragging=active
    root.toggleAttribute('data-dragging',active)
-   clearTimeout(enterTimer);clearTimeout(leaveTimer);clearTimeout(focusTimer)
+   cancelEnter();clearTimeout(leaveTimer);clearTimeout(focusTimer)
    if(active){window.grovePreview.close();$('actions').hidden=true}
    else overGrip=false
  }
@@ -113,7 +120,7 @@
  // The native panel owns screen coordinates. In a browser the same grip moves
  // the rail within its viewport and the popup takes the wider side.
  const grip=$('sprig'), menu=$('actions')
- grip.addEventListener('pointerenter',()=>{overGrip=true;clearTimeout(enterTimer)})
+ grip.addEventListener('pointerenter',()=>{overGrip=true;cancelEnter()})
  grip.addEventListener('pointerleave',()=>{overGrip=false})
  const options={auto:labelFor('自动吸附','Auto'),free:labelFor('不吸附','Float'),left:labelFor('左侧吸附','Dock left'),right:labelFor('右侧吸附','Dock right')}
  const choices=document.createElement('div')
@@ -145,7 +152,7 @@
    root.dataset.dock=mode;root.dataset.actualSide=actual
    for(const b of choices.children)b.setAttribute('aria-pressed',String(b.dataset.dockOption===mode))
    if(free()){
-     clearTimeout(enterTimer);clearTimeout(leaveTimer);clearTimeout(focusTimer)
+     cancelEnter();clearTimeout(leaveTimer);clearTimeout(focusTimer)
      change('list')
    }
    $('fold').hidden=$('stick').hidden=free()
@@ -242,17 +249,27 @@
  window.railFold=fold
  window.railActive=show=>{
    window.groveHidden=!show
-   if(!show){window.railPointer(null);window.grovePreview.close();hovered=false;clearTimeout(enterTimer);if(!pinned&&!main.classList.contains('inspect')&&!document.querySelector('dialog[open]'))fold()}
-   else if(ui.repo)refresh()
+   if(!show){window.railPointer(null);window.grovePreview.close();hovered=false;cancelEnter();if(!pinned&&!main.classList.contains('inspect')&&!document.querySelector('dialog[open]'))fold()}
+   window.groveVisibilityChanged?.()
  }
+ let switchSequence=0
  window.switchGroveProject=async id=>{
-   ui.projects=(await api('projects')).projects
-   for(const d of document.querySelectorAll('dialog[open]'))d.close()
-   if(ui.projects.some(p=>p.id===id)){
+   const request=++switchSequence
+   try{
+     if(!ui.projects.some(p=>p.id===id)){
+       const {project}=await api('project',{repo:id})
+       if(request!==switchSequence)return
+       if(!project||project.id!==id)throw Error(labelFor('无法打开项目。','Unable to open this project.'))
+       if(!ui.projects.some(p=>p.id===id)){
+         const group=ui.projects.some(p=>p.id===project.group)?project.group:''
+         ui.projects=[...ui.projects,{...project,group}]
+       }
+     }
+     for(const d of document.querySelectorAll('dialog[open]'))d.close()
      chooseProject(id);change('list')
      clearTimeout(focusTimer)
      focusTimer=setTimeout(()=>{if(!hovered&&!pinned&&!document.querySelector('dialog[open]')&&!main.classList.contains('inspect')&&!window.grovePreview.ready())fold()},2400)
-   }
+   }catch(e){if(request===switchSequence)toast(e.message)}
  }
  pinStyle()
  change((native||window.grove?.mode||new URLSearchParams(location.search).has('compact'))?'line':'list')

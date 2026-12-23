@@ -170,9 +170,98 @@ function renderTabs(){
 }
 function requireDetail(){return (!narrow.matches&&!document.documentElement.dataset.grove) || main.classList.contains('inspect')}
 function resetDetail(){++ui.picked;ui.selected='';ui.detail=null;$('copyID').hidden=true;$('details').innerHTML=blank(labelFor('选择一条提交查看详情','Select a commit to see details'))}
+// The authenticated stream only invalidates history. Always read the actual
+// refs, even on reconnect. Coalesce invalidations while a read or dialog is open.
+const liveHistory=(()=>{
+ let stream=null,checkTimer,reconnectTimer,readTimer,queued=false,failures=0
+ function active(){return ui.repo&&!ui.paused&&!document.hidden&&!window.groveHidden}
+ function flush(){
+   if(queued&&active()&&!ui.loading&&!document.querySelector('dialog[open]')){
+     queued=false
+     refresh()
+   }
+ }
+ function changed(){queued=true;flush()}
+ function readStarted(){clearTimeout(readTimer);queued=false}
+ function readFinished(failed){
+   if(!failed){failures=0;return flush()}
+   if(!active())return
+   // Keep the last successful graph visible and avoid hammering a busy drive.
+   readTimer=setTimeout(changed,Math.min(10000,600*2**Math.min(failures++,5)))
+ }
+ function schedule(ms){
+   clearTimeout(checkTimer)
+   checkTimer=setTimeout(()=>{if(active()){changed();schedule(ms)}},ms)
+ }
+ function stop(){
+   stream?.abort()
+   stream=null
+   clearTimeout(checkTimer);clearTimeout(reconnectTimer);clearTimeout(readTimer)
+   reconnectTimer=null;queued=false;failures=0
+ }
+ async function connect(){
+   const session=new AbortController()
+   stream=session
+   let watchdog
+   function heartbeat(){
+     clearTimeout(watchdog)
+     watchdog=setTimeout(()=>session.abort(),50000)
+   }
+   try{
+     heartbeat()
+     const res=await fetch('/api',{method:'POST',signal:session.signal,
+       headers:{'Content-Type':'application/json','X-Grove':browserToken},
+       body:JSON.stringify({op:'watch',repo:ui.repo})})
+     if(!res.ok||!res.body){changed();return}
+     const reader=res.body.getReader(),decoder=new TextDecoder()
+     let text=''
+     while(stream===session){
+       const {done,value}=await reader.read()
+       if(done||stream!==session)break
+       heartbeat()
+       text+=decoder.decode(value,{stream:true})
+       const lines=text.split('\n')
+       text=lines.pop()
+       for(const line of lines){
+         if(!line)continue
+         const {event}=JSON.parse(line)
+         if(event==='fallback'){changed();return}
+         if(event==='ready')schedule(45000)
+         if(event==='change'||event==='ready')changed()
+       }
+     }
+   }catch{
+     // A repository can be moved or the service restarted while we are watching.
+   }finally{
+     clearTimeout(watchdog)
+     session.abort()
+     if(stream===session&&active()){
+       stream=null
+       if(!ui.data&&!ui.loading&&!ui.liveError)changed()
+       schedule(3000)
+       reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect()},10000)
+     }
+   }
+ }
+ function resume(){
+   if(!active()){stop();return}
+   if(stream||reconnectTimer)return
+   if(window.grove||!browserToken){changed();schedule(3000);return}
+   // A slow watch setup must never block opening a repository.
+   checkTimer=setTimeout(()=>{changed();schedule(3000)},250)
+   connect()
+ }
+ function select(){
+   stop()
+   if(active())resume()
+   else refresh(true)
+ }
+ return {stop,resume,select,readStarted,readFinished,flush}
+})()
 async function refresh(force=false,append=false){
  if(!ui.repo)return initialize()
  if(!force && (window.groveHidden||ui.loading||ui.paused||document.hidden||document.querySelector('dialog[open]')))return
+ liveHistory.readStarted()
  const request=++ui.request
  ui.loading=true
  $('refresh').classList.add('busy');$('more').disabled=true
@@ -197,20 +286,24 @@ async function refresh(force=false,append=false){
    if(!append&&!previous)$('timeline').scrollTop=0
    filterRows(!append&&!previous,append)
    window.grovePreview?.resume()
-   if(!append&&ui.selected&&requireDetail()&&ui.detail?.id===ui.selected&&previous?.version!==d.version)showDetail(ui.selected)
+   if(!append&&ui.selected&&requireDetail()&&ui.detail?.id===ui.selected&&previous?.version!==d.version)showDetail(ui.selected,ui.detail.parent,ui.detail.range)
  }catch(e){
    if(request!==ui.request)return
    ui.liveError=true;syncLamp()
    if(!previous){$('rows').style.height='auto';$('rows').innerHTML=blank(e.message,'refresh');$('loaded').textContent=labelFor('读取失败，点击顶部刷新重试','Unable to load. Refresh to try again.')}
    else toast(e.message)
  }finally{
-   if(request===ui.request){ui.loading=false;$('refresh').classList.remove('busy');$('more').disabled=false}
+   if(request===ui.request){
+     ui.loading=false;$('refresh').classList.remove('busy');$('more').disabled=false
+     liveHistory.readFinished(ui.liveError)
+   }
  }
 }
 function chooseProject(id){
  window.grovePreview?.unpin()
  const p=ui.projects.find(x=>x.id===id)
  if(!p)return
+ ++ui.request;ui.loading=false;ui.liveError=false;syncLamp()
  ui.repo=id;ui.data=null;ui.view=[];ui.mode='both';ui.left='';ui.base=''
  ui.layout=[];ui.lookup.clear();ui.labels.clear()
  $('repoName').textContent=p.name;$('repo').title=p.path+labelFor(' · 切换项目 (',' · Switch project (')+key+' K)'
@@ -220,12 +313,20 @@ function chooseProject(id){
  $('tabs').innerHTML='';$('common').hidden=true;$('base').innerHTML='';$('left').innerHTML=''
  $('rows').style.height='auto';$('rows').innerHTML=blank(labelFor('正在读取提交历史…','Loading commit history…'),'refresh')
  $('more').hidden=true;$('loaded').textContent=labelFor('正在读取…','Loading…')
- refresh(true)
+ liveHistory.select()
 }
 async function initialize(){
  try{
-  ui.projects=(await api('projects')).projects
-  const pick=ui.projects.find(p=>p.id===new URLSearchParams(location.search).get('repo'))||ui.projects.find(p=>p.id===read('repo'))||ui.projects.find(p=>!p.group)
+  const requested=new URLSearchParams(location.search).get('repo')
+  if(requested){
+    const result=await api('project',{repo:requested}).catch(()=>null)
+    if(ui.repo)return
+    if(result?.project){ui.projects=[{...result.project,group:''}];chooseProject(requested);return}
+  }
+  const projects=await api('projects')
+  if(ui.repo)return
+  ui.projects=projects.projects
+  const pick=ui.projects.find(p=>p.id===requested)||ui.projects.find(p=>p.id===read('repo'))||ui.projects.find(p=>!p.group)
   if(pick)chooseProject(pick.id)
   else{$('loaded').textContent=labelFor('没有已添加的项目','No projects');$('rows').innerHTML=blank(labelFor('从左上角添加本地 Git 仓库','Add a local Git repository using the project menu'),'folder');openChoices('projects')}
  }catch(e){$('loaded').textContent=labelFor('读取项目失败','Unable to load projects');$('rows').innerHTML=blank(e.message);ui.liveError=true;syncLamp()}
@@ -405,7 +506,7 @@ $('query').oninput=()=>filterRows(true)
 $('stopSearch').onclick=()=>search(false)
 $('more').onclick=()=>refresh(true,true)
 $('refresh').onclick=()=>refresh(true)
-$('live').onclick=()=>{ui.paused=!ui.paused;syncLamp();if(!ui.paused)refresh()}
+$('live').onclick=()=>{ui.paused=!ui.paused;syncLamp();liveHistory.resume()}
 $('help').onclick=()=>$('info').showModal()
 document.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>btn.closest('dialog').close())
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{
@@ -476,7 +577,10 @@ async function openChoices(kind){
  if(project){const group=ui.projects.find(p=>p.id===ui.repo)?.group;if(group)ui.openGroups.add(group)}
  options()
  $('choices').showModal();$('choiceSearch').focus()
- if(project)try{ui.projects=(await api('projects')).projects;if(ui.choice===kind)options()}catch(e){choiceError(e.message)}
+ if(project)try{
+   const {projects}=await api('projects')
+   if($('choices').open&&ui.choice===kind){ui.projects=projects;options()}
+ }catch(e){if($('choices').open&&ui.choice===kind)choiceError(e.message)}
 }
 $('choiceSearch').oninput=options
 $('choiceSearch').onkeydown=e=>{if(e.key==='Enter')$('options').querySelector('.choice')?.click()}
@@ -653,8 +757,11 @@ document.addEventListener('keydown',e=>{
    select(ui.data.commits[ui.view[index]].id)
  }
 })
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
-setInterval(()=>{if(!document.hidden&&!ui.paused&&ui.repo)refresh()},15000)
+window.groveVisibilityChanged=liveHistory.resume
+document.addEventListener('visibilitychange',liveHistory.resume)
+document.addEventListener('close',liveHistory.flush,true)
+window.addEventListener('pagehide',liveHistory.stop)
+window.addEventListener('pageshow',liveHistory.resume)
 if(window.grove){
  $('browser').hidden=false;$('browser').innerHTML=icon('browser')
  $('browser').onclick=async()=>{

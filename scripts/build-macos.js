@@ -42,7 +42,7 @@ try {
   mkdir(res)
   // The bundle must never contain a project list, local server state,
   // a private screenshot, test repositories, or the build user's settings.
-  for (const file of ['LICENSE', 'git.js', 'server.js', 'scripts/rail-host.js', 'native/Desktop.js',
+  for (const file of ['LICENSE', 'git.js', 'server.js','watch.js', 'scripts/rail-host.js', 'native/Desktop.js',
     'web/index.html', 'web/app.js', 'web/graph.js', 'web/grove.svg', 'web/style.css',
     'web/hover.js', 'web/rail.js', 'web/rail.css']) {
     mkdir(path.dirname(path.join(res, file)))

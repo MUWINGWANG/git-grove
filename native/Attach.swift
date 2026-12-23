@@ -465,14 +465,18 @@ final class DropIndicator {
         if let rect=target{
             if outline.frame != rect {outline.setFrame(rect,display:true)}
             if !outline.isVisible {outline.orderFrontRegardless()}
-        }else{outline.orderOut(nil)}
-        label.stringValue=text;label.sizeToFit()
-        label.setFrameOrigin(CGPoint(x:10,y:6))
+        }else if outline.isVisible {outline.orderOut(nil)}
+        // Most drag events change only the pointer position.
+        if label.stringValue != text {
+            label.stringValue=text;label.sizeToFit()
+            label.setFrameOrigin(CGPoint(x:10,y:6))
+        }
         let size=CGSize(width:label.frame.width+20,height:label.frame.height+12)
         guard let visible=NSScreen.screens.first(where:{$0.frame.contains(point)})?.visibleFrame else{return}
         let xy=CGPoint(x:max(visible.minX,min(visible.maxX-size.width,point.x+11)),
                        y:max(visible.minY,min(visible.maxY-size.height,point.y-size.height-10)))
-        chip.setFrame(CGRect(origin:xy,size:size),display:true)
+        if chip.frame.size != size {chip.setFrame(CGRect(origin:xy,size:size),display:true)}
+        else if chip.frame.origin != xy {chip.setFrameOrigin(xy)}
         if !chip.isVisible {chip.orderFrontRegardless()}
     }
     func hide(){dismiss?.cancel();chip.orderOut(nil);outline.orderOut(nil)}
@@ -809,7 +813,11 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             NSWorkspace.shared.open(u)
         }
     }
-    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){ready=true;retry=0;track()}
+    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
+        ready=true;retry=0;track()
+        // No transition through hide() when launched behind another app.
+        if !visible {js("window.railActive?.(false)")}
+    }
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){
         retry+=1
         DispatchQueue.main.asyncAfter(deadline:.now()+Double(min(retry*2,25))){webView.load(URLRequest(url:self.url))}
@@ -851,8 +859,15 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         if show {
             guard visible,let y=args["top"] as? NSNumber,let h=args["height"] as? NSNumber,
                   y.doubleValue.isFinite,h.doubleValue.isFinite,h.doubleValue>0 else{return}
-            preview=(CGFloat(y.doubleValue),CGFloat(h.doubleValue))
-            track()
+            let top=CGFloat(y.doubleValue),height=CGFloat(h.doubleValue)
+            preview=(top,height)
+            // Switching rows or filling in details only changes the card hit
+            // area inside the same frame. Avoid enumerating all Mac windows
+            // for each pointer movement. Initial expansion still checks bounds.
+            if let layout=previewLayout, panel.frame == layout.frame {
+                cardHit=layout.cardArea(top:top,height:height)
+                updatePointer()
+            } else {track()}
         } else {
             // Pointer-down and selection can be delivered as separate messages.
             // Coalesce the old hover's close with the new details frame.
@@ -970,12 +985,14 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         updatePointer()
     }
     func track(){
-        guard ready,let screen0=NSScreen.screens.first else{hide();return}
+        guard ready else{hide();return}
         if dragOrigin != nil {return}
-        let screens=NSScreen.screens.map{$0.visibleFrame}
         let foreground=NSWorkspace.shared.frontmostApplication
         let focused=targets.contains(foreground?.bundleIdentifier ?? "")
         guard focused || check || dock == .free || foreground?.processIdentifier==ProcessInfo.processInfo.processIdentifier else{showSpaceMenu(false);hide();return}
+        let displays=NSScreen.screens
+        guard let screen0=displays.first else{hide();return}
+        let screens=displays.map{$0.visibleFrame}
         // Diagnostics render offscreen against a real Agent window without taking focus.
         let owners:Set<pid_t> = focused ? [foreground!.processIdentifier] :
             Set(NSWorkspace.shared.runningApplications.filter{targets.contains($0.bundleIdentifier ?? "")}.map{$0.processIdentifier})

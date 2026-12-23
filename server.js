@@ -20,8 +20,23 @@ function extras(){
   return []
 }
 const active=new Map()
-let scan=null
+let scan=null,focusSequence=0
+function remember(dir,root){
+  const id=digest(dir),group=root&&root!==dir?digest(root):''
+  const shown=dir.startsWith(home+path.sep)?'~'+dir.slice(home.length):dir
+  active.set(id,{dir,project:{id,name:path.basename(dir),path:shown,group}})
+  return id
+}
+function projectInfo(id){
+  const {project}=active.get(id)
+  return project.group&&!active.has(project.group)?{...project,group:''}:project
+}
+function projectList(){
+  return [...active.keys()].map(projectInfo).sort((a,b)=>
+    Number(b.name===config.preferred)-Number(a.name===config.preferred)||a.path.localeCompare(b.path,'zh-CN'))
+}
 async function discover(){
+  const before=new Map(active)
   const found=new Set()
   let remaining=1600
   async function walk(dir,depth){
@@ -59,15 +74,10 @@ async function discover(){
       if(dir!==root)mapping.set(dir,root)
     }
   }
-  const shown=p=>p.startsWith(home+path.sep)?'~'+p.slice(home.length):p
-  const out=[]
-  for(const dir of clean){
-    const id=digest(dir),main=mapping.get(dir)
-    active.set(id,dir)
-    out.push({id,name:path.basename(dir),path:shown(dir),group:main&&clean.has(main)?digest(main):''})
-  }
-  out.sort((a,b)=>Number(b.name===config.preferred)-Number(a.name===config.preferred)||a.path.localeCompare(b.path,'zh-CN'))
-  return out
+  // Keep projects activated while this scan was awaiting filesystem or Git I/O.
+  for(const [id,item] of before)if(active.get(id)===item)active.delete(id)
+  for(const dir of clean)remember(dir,mapping.get(dir))
+  return projectList()
 }
 async function projects(){
   if(!scan)scan=discover().finally(()=>{scan=null})
@@ -85,27 +95,35 @@ async function pick(){
   }catch{throw new UserError('已取消选择，或 macOS 无法显示选择框。也可以粘贴路径。')}
   finally{choosing=false}
 }
+async function projectDir(repo){
+  const dir=active.get(repo)?.dir
+  ensure(dir,'项目列表已更新，请重新打开看板。')
+  ensure(await resolvePath(dir)===dir,'项目已移动，请重新选择。')
+  return dir
+}
 async function act(q){
   ensure(q && typeof q==='object')
   if(q.op==='projects')return {projects:await projects()}
   if(q.op==='add'||q.op==='focus'){
+    const sequence=q.op==='focus'?++focusSequence:0
     const dir=await resolvePath(q.pick===true?await pick():q.path)
-    const check=await git(dir,['rev-parse','--show-toplevel']).catch(()=>'')
-    ensure(path.normalize(check.trim())===path.normalize(dir),'无法读取此 Git 仓库，请检查目录及访问权限。')
+    const check=await git(dir,['rev-parse','--path-format=absolute','--show-toplevel','--git-common-dir']).catch(()=>'')
+    const [top,common]=check.trimEnd().split(/\r?\n/)
+    ensure(common&&path.normalize(top)===dir,'无法读取此 Git 仓库，请检查目录及访问权限。')
     const list=extras()
     if(!list.includes(dir)){
       fs.mkdirSync(config.folder,{recursive:true,mode:0o700})
       fs.writeFileSync(extra()+'.tmp',JSON.stringify([...list,dir],null,2)+'\n',{mode:0o600})
       fs.renameSync(extra()+'.tmp',extra())
     }
-    if(scan)await scan
-    const all=await projects(),id=digest(dir)
-    if(q.op==='focus'&&config.focus)config.focus(id)
-    return {projects:all,id}
+    // Never walk unrelated repositories on the critical path of selecting one.
+    // Opening the project menu requests a fresh inventory, including worktrees.
+    const id=remember(dir,path.basename(common)==='.git'?path.dirname(path.normalize(common)):'')
+    if(sequence&&sequence===focusSequence&&config.focus)config.focus(id)
+    return {projects:projectList(),id}
   }
-  const dir=active.get(q.repo)
-  ensure(dir,'项目列表已更新，请重新打开看板。')
-  ensure(await resolvePath(dir)===dir,'项目已移动，请重新选择。')
+  const dir=await projectDir(q.repo)
+  if(q.op==='project')return {project:projectInfo(q.repo)}
   if(q.op==='path')return require('./git').byPath(dir,q)
   if(q.op==='history')return history(dir,q)
   if(q.op==='details')return details(dir,q)
@@ -138,7 +156,9 @@ const server=http.createServer(async(req,res)=>{
     let body=''
     req.setEncoding('utf8')
     for await(const chunk of req){body+=chunk;if(body.length>24576)return json(413,{error:'请求过长。'})}
-    const result=await act(JSON.parse(body))
+    const q=JSON.parse(body)
+    if(q?.op==='watch')return require('./watch').watch(await projectDir(q.repo),res)
+    const result=await act(q)
     json(200,result)
   }catch(e){
     const msg=errorText(e)

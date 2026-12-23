@@ -42,7 +42,8 @@ function installPreview(native){
      '<section lang="en">'+stats.join(', ')+'</section>'+(refs?'<section class="preview-refs">'+refs+'</section>':'')+
      '<footer><button aria-label="'+labelFor('复制完整提交 ID','Copy full commit ID')+'">'+icon('copy')+'<span role="status">'+c.id.slice(0,7)+'</span></button>'+link+'</footer></div>'
  }
- const cache=new Map()
+ const cache=new Map(), inFlight=new Map()
+ let queued=null
  const panel=document.querySelector('.details')
  const summary=document.createElement('div')
  panel.prepend(summary)
@@ -58,6 +59,7 @@ function installPreview(native){
  const ready=()=>!card.hidden
  function close(returnFocus=false,changingRow=false){
    clearTimeout(pending);clearTimeout(leaving)
+   queued=null
    if(!state)return
    currentRow()?.removeAttribute('aria-controls')
    state=null
@@ -218,30 +220,41 @@ function installPreview(native){
    const changingRow=ready()
    close(false,changingRow)
    const ticket=state={index,id:c.id,keyboard}
-   const saved=cache.get(cacheKey(c.id))
-   function showSubject(){
-     card.innerHTML=initial(c,c.id)
-     card.hidden=false;reposition()
-   }
-   // Keep the native panel in place between rows without running a Git
-   // details query for every row the pointer crosses on the way.
-   if(changingRow)showSubject()
-   pending=setTimeout(async()=>{
+   const key=cacheKey(c.id), saved=cache.get(key)
+   // Show the local subject on entry. Only the expensive Git request waits
+   // for a brief pause, so moving across several rows feels instantaneous.
+   if(saved)fill(card,saved)
+   else card.innerHTML=initial(c,c.id)
+   card.hidden=false
+   reposition()
+   if(saved||state!==ticket)return
+   async function load(){
      if(ticket!==state||!allowed())return
-     if(!saved&&!ready())showSubject()
-     if(ticket!==state)return
+     let reply=inFlight.get(key)
+     if(!reply){
+       // Reuse a pending read when the pointer returns. If Git is slow,
+       // retain just the latest hovered row instead of building a backlog.
+       if(inFlight.size>=2){queued=load;return}
+       reply=api('details',{id:c.id}).finally(()=>{
+         inFlight.delete(key)
+         const next=queued
+         queued=null
+         next?.()
+       })
+       inFlight.set(key,reply)
+     }
      try{
-       const data=saved||await api('details',{id:c.id})
+       const data=await reply
        if(ticket!==state||!allowed())return
-       fill(card,saved||remember(data))
+       fill(card,remember(data))
      }catch(e){
        if(ticket!==state||!allowed())return
        card.innerHTML=initial(c,c.id)+'<section role="status">'+esc(e.message)+'</section>'
      }
-     card.hidden=false
      reposition()
      if(ticket.focusAction)card.querySelector('button')?.focus()
-   },keyboard||saved?0:160)
+   }
+   pending=setTimeout(load,keyboard?0:70)
  }
  function leave(){
    clearTimeout(leaving)
