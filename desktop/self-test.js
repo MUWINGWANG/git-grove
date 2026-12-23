@@ -13,7 +13,7 @@ module.exports = async function check(win, sample, git, panel, fixture) {
   fs.mkdirSync(sample)
   const env = {
     HOME:sample, PATH:path.dirname(git), GIT_CONFIG_NOSYSTEM:'1',
-    GIT_CONFIG_GLOBAL:process.platform === 'win32' ? 'NUL' : '/dev/null',
+    GIT_CONFIG_GLOBAL:process.platform === 'win32' ? path.join(process.resourcesPath,'git','empty.config') : '/dev/null',
     GIT_AUTHOR_NAME:'Example', GIT_AUTHOR_EMAIL:'sample@example.invalid',
     GIT_COMMITTER_NAME:'Example', GIT_COMMITTER_EMAIL:'sample@example.invalid'
   }
@@ -114,7 +114,15 @@ module.exports = async function check(win, sample, git, panel, fixture) {
   await page('document.querySelector("#details .file").click()')
   await until('document.querySelector("#patch .plus .source")?.textContent.includes("Updated sample")','File diff missing')
   outside()
-  await page('document.getElementById("diff").close(); document.getElementById("back").click()')
+  await page('document.getElementById("diff").close()')
+  await hostReady(()=>{
+    const p=panel.position
+    if(!win.isVisible()||p?.mode!=='details'||!panel.clip.length)return false
+    return !p.extra||panel.clip.some(r=>r.x<p.rail.x-p.frame.x||r.x+r.width>p.rail.x+p.rail.width-p.frame.x)
+  },'Closing the diff clipped the pinned details')
+  assert(await page('document.querySelector("#details .file").getBoundingClientRect().width>0'))
+  await side('left')
+  await click('back')
   await page('window.railExit()')
   await delay(400)
   const drag=async dx=>{
@@ -132,6 +140,9 @@ module.exports = async function check(win, sample, git, panel, fixture) {
   await side('right')
   const startBox=fixture.getBounds()
   fixture.setBounds({...startBox,x:startBox.x+14,y:startBox.y+12,height:startBox.height-48})
+  await side('right')
+  const attached=win.getBounds()
+  win.setBounds({...attached,x:attached.x+12})
   await side('right')
   await drag(-startBox.width-150)
   await side('left')

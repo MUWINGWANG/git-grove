@@ -20,28 +20,33 @@
 - **习惯在 Agent 里工作的开发者**，无需专门打开 IDE，就能沿着提交记录查到具体改动。
 - **同时让多个 Agent 干活的人**，可以对比分支、切换工作区，查清每条分支包含哪些提交，历史从哪里分叉。
 
-### Windows 和 Linux 安装
+### 安装
 
-- **Windows x64**　请在默认位置安装 [Git for Windows](https://git-scm.com/downloads/win) 2.45 或更新版本，再运行 Git Grove 安装程序。
-- **Linux amd64**　内置 Git。可用软件安装器打开 DEB，或在下载目录执行 `sudo apt install ./Git-Grove-Linux-amd64.deb`。测试环境为 Ubuntu 24.04。
+**三个平台的安装包都内置 Git。** 无需另外安装 Git、Node.js、IDE 或插件，也不用登录 GitHub 或填写模型密钥。
 
-这两个版本使用独立窗口。启动后选择本地 Git 仓库，点击提交查看文件，再点文件查看差异。上方动图中的贴边吸附和悬停卡片目前只在 Mac 版提供。
+| 系统 | 安装方法 |
+| --- | --- |
+| Windows x64 | 运行 EXE 安装程序，完成后启动 **Git Grove**。 |
+| Linux amd64 · Ubuntu 24.04 | 用软件安装器打开 DEB，或在下载目录执行 `sudo apt install ./Git-Grove-Linux-amd64.deb`。 |
+| Mac · Apple 芯片 · macOS 13 或更新版本 | 打开 DMG，把 **Git Grove** 拖到 **应用程序**，然后启动。 |
 
-### 安装 Mac 应用（Apple 芯片，macOS 13 或更新版本）
+### 把浮条放到 Agent 窗口旁
 
-1. 打开下载的 DMG，把 **Git Grove** 拖到 **应用程序**。
-2. 启动 Git Grove，点菜单栏图标，选「选择 Git 项目…」，打开本机 Git 仓库所在文件夹。
-3. 切回 Codex，给窗口旁留一点空间。鼠标移到提交线上就能展开列表。
+1. 选择你信任的本地 Git 仓库。Mac 版请点击菜单栏图标，选择「选择 Git 项目…」。
+2. 切回 Agent，给窗口外侧留出空间。浮条随窗口高度调整，拖动顶部手柄到整个窗口的左侧或右侧即可换边。
+3. 点击手柄或「⋯」，选择「不吸附」可自由移动列表，移开鼠标也不会收起。选择「自动吸附」「左侧吸附」或「右侧吸附」即可重新贴边。
 
-桌面应用内置 Git 和 Node.js，无需登录 GitHub、安装 IDE、配置终端或填写模型密钥。中文系统显示中文，其他系统默认显示英文，提交说明、作者和文件名保留原文。
+Windows 和 Linux 版能识别受支持的 Codex、ChatGPT 和 Claude 桌面窗口。**Linux 吸附要求使用 X11，或让 Agent 通过 XWayland 运行。** X11 无法获取原生 Wayland 窗口的位置，这时请选择「不吸附」。
 
-### Mac 浮条操作
+中文系统显示中文，其他系统默认显示英文。提交说明、作者和文件名保留原文。
+
+### 查看提交
 
 | 操作 | 看见什么 |
 | --- | --- |
 | 放在窗口旁 | 38 个逻辑像素宽的提交线随窗口高度调整。蓝、橙两个数字显示所选分支各自独有的提交数 |
 | 鼠标靠近 | 历史列表宽 209 点，行高 24 点。一个圆点对应一次提交，合并提交用双圈。指向同一父提交的线合流 |
-| 悬停在一条提交上 | 预览作者、时间、说明、共同作者、增删统计和分支。可复制完整提交 ID。按 Esc 关闭 |
+| 悬停在一条提交上 | 先显示已载入的标题、作者和时间，再补充共同作者、增删统计和分支。可复制完整提交 ID。按 Esc 关闭 |
 | 聚焦列表 | 用 ↑ ↓ 预览，Tab 移到卡片操作，Enter 打开所选提交 |
 | 点底部分支名或顶部放大镜 | 选择对比分支和范围，或按标题、作者、日期、提交 ID、文件路径过滤 |
 | 点圆点或标题 | 保留提交列表与预览，展开父提交、文件清单和分支包含关系。点 × 关闭详情 |
@@ -53,7 +58,21 @@
 
 ### 在本机构建
 
-Windows 和 Linux 在各自系统的 x64 环境安装 Node.js 22.12+，从根目录依次运行 `npm ci --prefix desktop` 和 `npm --prefix desktop run package`。安装包生成在 `desktop/dist/`，Linux 依赖见[构建流程](.github/workflows/macos.yml)。
+#### Windows 和 Linux
+
+请在目标系统上安装 x64 版 Node.js 22.12 或更新版本，以下命令均从仓库根目录运行。
+
+- **Windows** 需要含 Windows SDK 的 Visual Studio C++ x64 构建工具和 MSYS2 UCRT64。在 UCRT64 终端运行 `pacman -S --needed make tar xz curl diffutils mingw-w64-ucrt-x86_64-gcc` 安装构建依赖，再运行 `bash desktop/build-win-git.sh` 编译内置 Git。切回 PowerShell 执行下方 npm 命令。
+- **Linux** 需要 C++17 编译器、X11 和 zlib 开发包。Ubuntu 的完整依赖见[构建流程](.github/workflows/macos.yml)。
+
+```sh
+npm ci --prefix desktop
+npm --prefix desktop run package
+```
+
+安装包生成在 `desktop/dist/`。GitHub Actions 会在干净的运行环境中安装应用并用临时 Git 仓库测试浮条。
+
+#### Mac
 
 在 Apple 芯片 Mac 上安装 Apple 命令行工具、Git 和官方 Node.js 22 的 arm64 发行包（至少 22.12，保留随附许可）。在仓库根目录运行下列命令，脚本会下载、校验并编译 Git，在 `dist/` 生成 DMG 和 ZIP。
 
@@ -93,10 +112,10 @@ npm run web
 - **谁改了代码**　作者来自 Git 元数据，共同作者取自提交说明。看板不能根据代码猜测参与过的 Agent。
 - **是否已上线**　只看已提交的本机历史，不能判断部署状态，也不展示工作区未提交的改动。
 - **显示范围**　历史每次加载 1,500 条，搜索只展示已加载的匹配项。单文件文本差异上限为 2 MB 或 14,000 行，单张图片上限为 6 MB。未下载的对象和浅克隆可能缺失历史。
-- **自动吸附**　macOS 浮条跟随窗口，不读取对话。换聊天后需要重新指定项目或手动切换。拖动手柄时，以整个 Agent 窗口的外沿为准。悬停预览和详情优先向外展开，空间有限时上下排列。列表标准宽度 209 点，窄栏至少需要 96 点，有空间时另留 5 点间隔。拖向空间不足的一侧时保留原位置并提示。两侧都不足时可从菜单栏选择独立显示。仅在 Apple 芯片 Mac 上验证了与 Codex 的吸附。
-- **本地数据**　仅支持受信任的本机仓库。插件会在本机记录手动添加的项目路径和临时连接信息，独立应用的目录为 `~/Library/Application Support/Git Grove`，单独启动插件服务时的默认目录为 `~/.git-grove`。它会在常用开发目录发现仓库，其他项目可手动添加。服务只绑定本机 `127.0.0.1`，Mac 使用 17643 端口，Windows 和 Linux 使用动态端口。普通插件包不改系统登录项。
-- **分发状态**　当前版本使用本机临时签名，未完成 Apple 开发者分发签名或公证。系统可能阻止从网上下载的版本启动。
+- **自动吸附**　Git Grove 通过应用标识、焦点和窗口边界定位浮条，不读取聊天内容。在 Agent 中切换仓库后，请同步切换浮条里的项目。悬停预览和详情优先向外展开，空间有限时在浮条内显示。标准列表宽 209 点，最窄需要 96 点。若两侧都放不下，请缩小 Agent 窗口或为它挪出空间。
+- **本地数据**　项目路径和连接信息保存在本机。Mac 应用使用 `~/Library/Application Support/Git Grove`，单独启动插件服务时默认使用 `~/.git-grove`。Windows 和 Linux 版只列出你添加的仓库及关联工作区。服务只绑定本机 `127.0.0.1`，Mac 使用 17643 端口，Windows 和 Linux 使用动态端口。请勿分享包含访问凭证的本地链接。
+- **分发状态**　Mac 版仅有临时签名，未通过 Apple 公证。Windows 安装包未签名。系统可能拦截安装或启动。
 
 ### 许可
 
-Git Grove 是独立项目，与 OpenAI 没有隶属关系。项目代码使用 [MIT 许可](LICENSE)。应用中附有 Node.js 的许可声明。独立运行的 Git 遵循 GPLv2，[发行页](https://github.com/MUWINGWANG/git-grove/releases/latest)提供对应的完整 Git 源码及[构建脚本](scripts/build-git.js)。
+Git Grove 是独立项目，与 OpenAI 没有隶属关系。项目代码使用 [MIT 许可](LICENSE)。应用中附有 Node.js 的许可声明。三个平台均内置独立运行的 Git，遵循 GPLv2。[发行页](https://github.com/MUWINGWANG/git-grove/releases/latest)提供对应的完整 Git 源码。可查看 [Mac](scripts/build-git.js)、[Windows](desktop/build-win-git.sh) 和 [Linux](desktop/prepare.js) 的构建脚本。Windows 安装包还包含 zlib 源码及许可。

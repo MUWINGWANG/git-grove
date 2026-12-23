@@ -23,6 +23,7 @@ function attach(win,testing,t){
   let helper,watchdog,tray,guide,drag,host=null,space,position,closed=false
   let mode='line',preview=null,regions=[],lastState='',lastShape='',hidden=true
   let ready=false,measured=false,hasAgent=false,noRoom=false,closePreview
+  let picking=false,initial=true,blurTimer,settleTimer,corrected='',clip=[]
   const screens=()=>screen.getAllDisplays().map(d=>d.workArea)
   const send=data=>{if(ready&&!closed)win.webContents.send('grove:placement',data)}
   const explain=()=>t('Leave space beside the agent window.','请在 Agent 窗口旁留出空间。')
@@ -35,8 +36,8 @@ function attach(win,testing,t){
     // Keep a first launch usable even before an agent starts. This temporary
     // float never overwrites an explicit docking preference.
     const first=!host&&!hasAgent
-    const choosing=mode==='dialog'||mode==='diff'
-    if(dock!=='free'&&!first&&!choosing&&!win.isFocused()&&!host?.active)return hide()
+    const welcome=initial&&mode==='dialog'
+    if(dock!=='free'&&!first&&!welcome&&!picking&&!blurTimer&&!win.isFocused()&&!host?.active)return hide()
     const float=dock==='free'||!host
     const displays=screens()
     space=float?floating(host,displays,origin):fit(host,displays,dock)||fit(host,displays)
@@ -60,10 +61,49 @@ function attach(win,testing,t){
     const hits=mode==='details'?regions:preview?[preview]:[]
     const mask=JSON.stringify([position.mode,frame.width,frame.height,edge,hits])
     if(resized||mask!==lastShape){
-      win.setShape(shape(position,hits))
+      clip=shape(position,hits)
+      win.setShape(clip)
       lastShape=mask
     }
-    if(hidden){hidden=false;win.showInactive()}
+    if(hidden){
+      hidden=false
+      if(welcome&&host&&!host.active)win.show()
+      else win.showInactive()
+    }
+    initial=false
+  }
+  // The native tracker may report the newly focused agent one sample after
+  // Electron reports blur. Keep the current preview alive across that handoff.
+  function cancelBlur(){
+    clearTimeout(blurTimer)
+    blurTimer=null
+  }
+  function checkFocus(){
+    cancelBlur()
+    if(!closed&&!picking)blurTimer=setTimeout(()=>{blurTimer=null;draw()},110)
+  }
+  function setPicking(value){
+    picking=value
+    if(value)cancelBlur()
+    else checkFocus()
+  }
+  // Some window managers allow native dragging/resizing even on frameless
+  // windows. Correct once per target if the WM clamps or rejects our request.
+  function settle(){
+    clearTimeout(settleTimer)
+    if(closed||hidden||drag)return
+    settleTimer=setTimeout(()=>{
+      if(closed||hidden||drag||!position)return
+      const target=position.frame,actual=win.getBounds()
+      if(['x','y','width','height'].every(k=>Math.abs(target[k]-actual[k])<=1)){
+        corrected=''
+        return
+      }
+      const key=JSON.stringify(target)
+      if(corrected===key)return
+      corrected=key
+      draw()
+    },60)
   }
   function save(){
     if(!testing)fs.writeFileSync(file,JSON.stringify({dock,origin}),{mode:0o600})
@@ -118,7 +158,9 @@ function attach(win,testing,t){
       clearTimeout(closePreview)
       mode=msg
       if(mode!=='list')preview=null
-      if(mode!=='details')regions=[]
+      // A modal temporarily replaces the details mask. Unchanged regions
+      // are deduplicated by the renderer and will not be sent again on close.
+      if(mode==='line'||mode==='list')regions=[]
     }else if(msg?.ready===true){ready=true;lastState=''}
     else if(msg?.dock)return choose(msg.dock)
     else if(msg?.drag)return gesture(msg)
@@ -145,6 +187,7 @@ function attach(win,testing,t){
       if(closed||child!==helper)return
       try{host=logical(JSON.parse(line))}catch{return}
       if(host)hasAgent=true
+      if(host?.active)cancelBlur()
       measured=true
       draw()
     })
@@ -170,7 +213,7 @@ function attach(win,testing,t){
   function shutdown(){
     if(closed)return
     closed=true
-    clearTimeout(watchdog);clearTimeout(closePreview)
+    clearTimeout(watchdog);clearTimeout(closePreview);clearTimeout(settleTimer);cancelBlur()
     ipcMain.removeListener('grove:panel',receive)
     for(const event of changes)screen.removeListener(event,draw)
     helper?.kill()
@@ -180,7 +223,12 @@ function attach(win,testing,t){
   for(const event of changes)screen.on(event,draw)
   ipcMain.on('grove:panel',receive)
   win.on('closed',shutdown)
-  win.on('blur',()=>setImmediate(draw))
+  win.on('focus',cancelBlur)
+  win.on('blur',checkFocus)
+  win.on('will-resize',event=>event.preventDefault())
+  win.on('will-move',event=>event.preventDefault())
+  win.on('move',settle)
+  win.on('resize',settle)
   if(!testing){
     const icon=nativeImage.createFromPath(path.join(__dirname,'core/web/icon.png')).resize({width:24})
     tray=new Tray(icon)
@@ -194,6 +242,6 @@ function attach(win,testing,t){
     tray.on('click',show)
   }
   watch()
-  return {show,shutdown,get host(){return host},get position(){return position},get dock(){return dock}}
+  return {show,shutdown,setPicking,get host(){return host},get position(){return position},get dock(){return dock},get clip(){return clip}}
 }
 module.exports={attach}

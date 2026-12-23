@@ -44,6 +44,7 @@ function secureWindow(contents, origin) {
 
 async function verifyGit() {
   const relative = process.platform==='win32' ? 'mingw64/bin/git.exe' : 'bin/git'
+  if(process.platform==='win32' && fs.statSync(path.join(process.resourcesPath,'git','empty.config')).size!==0)throw Error('Invalid Git configuration')
   if(GIT!==path.join(process.resourcesPath,'git',relative))throw Error('Missing bundled Git')
   const version=await git(app.getPath('userData'),['--version'])
   if(!version.startsWith('git version '))throw Error('Invalid bundled Git')
@@ -77,11 +78,16 @@ async function run() {
   configure({
     manualOnly:true, folder:path.join(app.getPath('userData'), 'projects'),
     picker:async () => {
-      if (testing) return sample
-      const result = await dialog.showOpenDialog(win, {
-        title:t('Choose Git project', '选择 Git 项目'), properties:['openDirectory']
-      })
-      return result.canceled ? '' : result.filePaths[0]
+      panel.setPicking(true)
+      try {
+        if (testing) return sample
+        const result = await dialog.showOpenDialog(win, {
+          title:t('Choose Git project', '选择 Git 项目'), properties:['openDirectory']
+        })
+        return result.canceled ? '' : result.filePaths[0]
+      } finally {
+        panel.setPicking(false)
+      }
     }
   })
   const target = new URL(await start(0))

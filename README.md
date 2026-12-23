@@ -22,23 +22,23 @@ Git Grove puts a read-only Git graph beside your AI chat. If you build software 
 
 ## Install
 
-The graph updates when you commit, switch branches or fetch new refs. It watches Git metadata while visible and leaves your files alone. If a read fails, it keeps the existing graph and retries.
+**Every installer includes Git.** Download the package for your desktop. You can use Git Grove without installing Git, Node.js, an IDE or a plugin. No GitHub sign-in or API key is required.
 
-**Windows x64** — Install [Git for Windows](https://git-scm.com/downloads/win) 2.45 or later in its default folder if needed. Run the Git Grove installer, launch the app and choose a local Git project.
+| Desktop | Installation |
+| --- | --- |
+| Windows x64 | Run the EXE installer, then open **Git Grove**. |
+| Linux amd64 · Ubuntu 24.04 | Open the DEB in your software installer or run `sudo apt install ./Git-Grove-Linux-amd64.deb` in the download folder. |
+| Mac · Apple silicon · macOS 13+ | Open the DMG, drag **Git Grove** into **Applications** and launch it. |
 
-**Linux amd64** — Open the DEB in your software installer or run `sudo apt install ./Git-Grove-Linux-amd64.deb` from the download folder. Git is included. Tested on Ubuntu 24.04.
+## Place the sidebar
 
-On Windows and Linux, place the standalone window beside your agent. Select a commit to see its files, then select a file for its diff. The animation above shows the Mac sidebar. Window docking and hover cards are currently available on Mac only.
+1. Choose a trusted local repository. On Mac, click the menu bar icon and select **Choose Git Project…**.
+2. Bring your agent to the front and leave space on one side. The graph follows the height of the agent window. Drag the top handle to either outside edge of the agent window to switch sides. Hover over the line to expand the list.
+3. To move the list freely and keep it expanded, click the handle or **⋯** and choose **Float**. Choose **Auto**, **Dock left** or **Dock right** to reattach.
 
-### Mac with Apple silicon and macOS 13 or later
+On Windows and Linux, the tracker recognizes supported Codex, ChatGPT and Claude desktop windows. **Linux docking requires X11 or an agent running through XWayland.** Use **Float** for a native Wayland agent. Its window position is unavailable to the X11 tracker.
 
-1. Open the [disk image](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-macOS-arm64.dmg) and drag **Git Grove** into **Applications**.
-2. Launch the app. Click its menu bar icon, then **Choose Git Project…**. Select the folder containing your local Git repository.
-3. Bring Codex to the front and leave a little space beside the window. Hover over the graph to expand it.
-
-The app includes Git and Node.js. You can download it without a GitHub account. No IDE, terminal setup, plugin or API key is needed to use the desktop app.
-
-## Read a change in the Mac sidebar
+## Read a change
 
 | In the graph | What to look for |
 | --- | --- |
@@ -46,7 +46,9 @@ The app includes Git and Node.js. You can download it without a GitHub account. 
 | **Click the commit** | The list stays open. Check which branches contain this commit, then review its files. For a merge, switch parents to change the comparison. |
 | **Open a file** | Read the line-by-line diff or compare small images side by side. Use the arrows to move between files. |
 
-Drag the handle to either outside edge of the agent window to dock the graph. Choose **Float** to keep the list open when you move away. The graph uses the available space and stacks details under the list when room is tight.
+The sidebar opens away from the agent. When space is tight, the preview fits inside the sidebar. The subject appears from loaded history while Git reads file statistics.
+
+While visible, Git Grove watches local Git metadata. Committing, switching branches or fetching new refs updates the graph. If a read fails, Git Grove keeps the previous graph and retries.
 
 Use the branch name at the bottom to compare two branches. Search by author, subject, ID, date or path. With the history focused, use ↑ and ↓ to preview, Enter to inspect, and Esc to dismiss.
 
@@ -61,15 +63,29 @@ Use the branch name at the bottom to compare two branches. Search by author, sub
 
 Use trusted repositories. The app serves its UI on `127.0.0.1` (port 17643 on Mac, an automatically assigned port on Windows and Linux) and stores project paths and temporary connection information locally. Keep local access links private. Opening a GitHub commit link takes you to GitHub.
 
-The Mac app checks the foreground app and window bounds for docking. It does not read conversations. It follows the window, so switch projects manually when you change repositories. The interface uses English by default and Chinese on Chinese-language systems. Commit messages and file names always retain their original text.
+Docking uses application identity, focus and window bounds. Git Grove does not read your conversations. When you change repositories in your agent, switch projects in Git Grove too. The interface uses English by default and Chinese on Chinese-language systems. Commit messages and file names always retain their original text.
 
-Docking has been tested with Codex on Apple silicon. Other desktop agents and Intel Macs remain unverified. History loads in batches of 1,500 commits. Text diffs are limited to 2 MB or 14,000 lines per file, and image previews to 6 MB each.
+History loads in batches of 1,500 commits. Text diffs are limited to 2 MB or 14,000 lines per file, and image previews to 6 MB each.
 
 ## Build from source
 
-For the Windows or Linux desktop app, use a native x64 runner with Node.js 22.12+ and run `npm ci --prefix desktop` followed by `npm --prefix desktop run package`. Installers are written to `desktop/dist/`. The [build workflow](.github/workflows/macos.yml) lists Linux dependencies and installs each package before testing the running app.
+### Windows and Linux
 
-For the Mac sidebar, use an Apple silicon Mac with Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
+Build on the target system with x64 Node.js 22.12 or later. Run commands from the repository root.
+
+- **Windows** requires Visual Studio C++ x64 build tools with the Windows SDK and MSYS2 UCRT64. In the UCRT64 shell, install the build dependencies with `pacman -S --needed make tar xz curl diffutils mingw-w64-ucrt-x86_64-gcc`, then run `bash desktop/build-win-git.sh`. Return to PowerShell for the npm steps.
+- **Linux** requires a C++17 compiler, X11 development headers and zlib development files. The [build workflow](.github/workflows/macos.yml) lists the Ubuntu packages.
+
+```sh
+npm ci --prefix desktop
+npm --prefix desktop run package
+```
+
+The installer is written to `desktop/dist/`. GitHub Actions installs it on a fresh runner and exercises the sidebar with a temporary Git repository.
+
+### Mac
+
+Use an Apple silicon Mac with Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
 
 ```sh
 npm test
@@ -98,4 +114,4 @@ Install development dependencies with `npm ci`. The browser checks use Google Ch
 
 ## License
 
-Git Grove is an independent project under the [MIT license](LICENSE), unaffiliated with OpenAI. The Mac app bundles Node.js with its license notices. Mac and Linux run a separate Git executable under GPLv2. The [release assets](https://github.com/MUWINGWANG/git-grove/releases/latest) include the matching Git source archive. See the build scripts for [Mac](scripts/build-git.js) and [Linux](desktop/prepare.js).
+Git Grove is an independent project under the [MIT license](LICENSE), unaffiliated with OpenAI. The Mac app bundles Node.js with its license notices. Each desktop app runs a separate Git executable under GPLv2. The [release assets](https://github.com/MUWINGWANG/git-grove/releases/latest) include the matching Git source archive. See the build scripts for [Mac](scripts/build-git.js), [Windows](desktop/build-win-git.sh) and [Linux](desktop/prepare.js). The Windows package also includes the zlib source archive and license.

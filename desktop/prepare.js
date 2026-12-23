@@ -45,9 +45,11 @@ function buildGit() {
     assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dest, zlib))).digest('hex'),
       '4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c')
     // Prove the app needs neither MSYS2's DLLs nor a system Git on PATH.
+    const empty = path.join(dest, 'empty.config')
+    fs.writeFileSync(empty, '')
     const env = {SystemRoot:process.env.SystemRoot, WINDIR:process.env.WINDIR,
       PATH:path.join(process.env.SystemRoot, 'System32'), HOME:dest,
-      GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:'NUL'}
+      GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:empty}
     const read = arg => execFileSync(path.join(dest, exe), ['--no-lazy-fetch', arg],
       {cwd:dest, env, windowsHide:true, encoding:'utf8'}).trim()
     assert.equal(read('--version'), 'git version ' + gitVersion)
