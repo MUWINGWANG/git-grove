@@ -268,13 +268,18 @@ async function refresh(force=false,append=false){
  const previous=ui.data
  try{
    let d=await api('history',{left:ui.left,base:ui.base,all:ui.mode==='all',
-     known:!force?previous?.version:'',offset:append?previous.commits.length:0,version:previous?.version})
+     incremental:!force&&!append,known:!force?previous?.version:'',offset:append?previous.commits.length:0,version:previous?.version})
    if(request!==ui.request)return
    if(d.reload)return refresh(true)
    updated()
    if(d.unchanged)return
    if(previous&&previous.version!==d.version&&ui.pathIDs)clearPath()
-   if(append)d={...previous,more:d.more,commits:previous.commits.concat(d.commits)}
+   if(d.prepend){
+     if(previous?.commits[0]?.id!==d.prepend)return refresh(true)
+     const keep=previous.more?previous.commits.length:Math.max(1500,previous.commits.length)
+     d.more=previous.more||previous.commits.length>=keep
+     d.commits=d.commits.concat(previous.commits.slice(0,keep-1))
+   }else if(append)d={...previous,more:d.more,commits:previous.commits.concat(d.commits)}
    else if(d.version===previous?.version && previous.commits.length>d.commits.length)d=previous
    if(ui.left && d.left.ref!==ui.left)ui.left=''
    if(ui.base && d.base.ref!==ui.base)ui.base=''

@@ -6,9 +6,11 @@ const os=require('node:os'),path=require('node:path'),fs=require('node:fs')
 const {createHash}=require('node:crypto')
 const home=os.homedir()
 const windows=process.platform==='win32'
-const nullFile=windows?'NUL':'/dev/null'
 const runtime=process.versions.electron && process.resourcesPath
 const bundled=runtime?path.join(runtime,'git'):path.join(__dirname,'node_modules','dugite','git')
+// The MinGW build rejects NUL for config-file access. Use an empty,
+// absolute file from the app's resources, outside Electron's asar.
+const nullFile=windows?path.join(bundled,'empty.config'):'/dev/null'
 const candidates=windows?['mingw64/bin/git.exe','mingw32/bin/git.exe','cmd/git.exe','bin/git.exe']:['bin/git']
 const embedded=[bundled,path.join(__dirname,'node_modules','dugite','git')].flatMap(root=>candidates.map(p=>path.join(root,p))).find(p=>fs.existsSync(p))
 const readEnv={HOME:home,PATH:windows?process.env.SystemRoot+'\\System32':'/usr/bin:/bin'}
@@ -99,18 +101,26 @@ let supportsRootRefs=true
 async function refsFor(dir){
   const args=['for-each-ref','--sort=-committerdate','--format=%(refname)%00%(objectname)%00%(symref)%00%(*objectname)%00%(upstream)']
   const namespaces=['refs/heads','refs/remotes','refs/tags']
-  let refText,headRef='',headID=''
+  let refText,headRef='',headID='',tip
   if(supportsRootRefs){
-    try{refText=await git(dir,[...args,'--include-root-refs','HEAD',...namespaces])}
+    // The tip metadata and ref names must describe the same read of HEAD.
+    const tipFormat='%(if:equals=HEAD)%(refname)%(then)%00%(parent)%00%(authorname)%00%(authordate:unix)%00%(subject)%00%(end)'
+    try{refText=await git(dir,[args[0],args[1],args[2]+tipFormat,'--include-root-refs','HEAD',...namespaces])}
     catch(e){if(e.code!==129)throw e;supportsRootRefs=false}
   }
   if(refText===undefined)refText=await git(dir,[...args,...namespaces])
   let sym=''
   const branches=[], tags=[]
   for(const row of refText.trimEnd().split('\n')){
-    const [ref,id,link,peeled,upstream]=row.split('\0')
+    const [ref,id,link,peeled,upstream,parent,a,time,s]=row.split('\0')
     if(!ref)continue
-    if(ref==='HEAD'){headRef=link||'HEAD';headID=id;continue}
+    if(ref==='HEAD'){
+      headRef=link||'HEAD'
+      headID=id
+      if(isID(parent)&&a&&time&&s&&!row.includes('\ufffd')&&Number.isSafeInteger(+time))
+        tip={id,parents:[parent],a,t:+time,s}
+      continue
+    }
     if(link){if(ref==='refs/remotes/origin/HEAD')sym=link;continue}
     if(ref.startsWith('refs/tags/'))tags.push({ref,id:peeled||id})
     else branches.push({ref,id,upstream})
@@ -121,7 +131,7 @@ async function refsFor(dir){
     if(!headRef||!supportsRootRefs)headID=await optional(dir,['rev-parse','--verify','-q','HEAD'])
   }
   const head={ref:headRef||'HEAD',id:headID,upstream:branches.find(b=>b.ref===headRef)?.upstream||''}
-  return {branches,tags,sym,head,signature:digest(refText+'|'+headRef+'|'+headID)}
+  return {branches,tags,sym,head,tip,signature:digest(refText+'|'+headRef+'|'+headID)}
 }
 // The page is in child-before-parent order. Mark both ancestries in one pass,
 // using bit 4 for paths that already went through the common ancestor.
@@ -147,8 +157,20 @@ function comparePage(commits,left,right){
   return {ahead,behind,common}
 }
 const batch=1500
+// A single new child of the loaded tip can be prepended in topo order if
+// every other displayed tip is already its ancestor. Keep only cursors,
+// never the page itself. A cache miss always falls back to Git.
+const cursors=new Map()
+function recordPage(out,dir,limits){
+  if(!out.all&&out.left.id===out.head.id&&out.left.ref===out.head.ref&&
+      (!out.base.id||out.common===out.base.id)){
+    if(cursors.size>=64)cursors.delete(cursors.keys().next().value)
+    cursors.set(out.version,{dir,limits,ref:out.left.ref,id:out.left.id,base:out.base.id,ahead:out.ahead})
+  }
+  return out
+}
 async function history(dir,q){
-  const [{branches,tags,sym,head,signature},limits]=await Promise.all([refsFor(dir),boundary(dir)])
+  const [{branches,tags,sym,head,tip,signature},limits]=await Promise.all([refsFor(dir),boundary(dir)])
   const keys=branches.map(x=>x.ref)
   const left=(q.left && q.left!=='HEAD' && branches.find(x=>x.ref===q.left)) || (head.id?head:branches[0]) || head
   const def=chooseBase(keys,left.ref,sym)
@@ -160,6 +182,14 @@ async function history(dir,q){
   if(!left.id)return out
   const offset=Number.isSafeInteger(q.offset)&&q.offset>0&&q.offset<=2147483647?q.offset:0
   if(offset && q.version!==version)return {reload:true}
+  const prev=q.incremental===true&&q.known&&cursors.get(q.known)
+  if(!offset&&!all&&prev&&tip&&prev.dir===dir&&prev.limits===limits&&prev.base===base.id&&
+     left.ref===head.ref&&left.id===tip.id&&prev.ref===left.ref&&tip.parents[0]===prev.id){
+    out.prepend=prev.id
+    out.commits=[tip]
+    if(base.id){out.ahead=prev.ahead+1;out.common=base.id}
+    return recordPage(out,dir,limits)
+  }
   const tips=[left.id]
   if(base.id && left.id!==base.id)tips.push(base.id)
   if(all)tips.push('--branches','--remotes')
@@ -185,7 +215,7 @@ async function history(dir,q){
       out.common=common
     }
   }
-  return out
+  return recordPage(out,dir,limits)
 }
 function filesFromRaw(data){
   const items=data.split('\0'), files=[]
