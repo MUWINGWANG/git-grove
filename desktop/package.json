@@ -1,0 +1,23 @@
+{
+  "name": "git-grove",
+  "productName": "Git Grove",
+  "version": "1.1.0",
+  "description": "Inspect local commits, branches and file changes next to your coding agent.",
+  "homepage": "https://github.com/MUWINGWANG/git-grove",
+  "private": true,
+  "license": "MIT",
+  "author": "MUWINGWANG <253782355+MUWINGWANG@users.noreply.github.com>",
+  "main": "main.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "prepackage": "node prepare.js",
+    "package": "electron-builder --config builder.cjs --x64 --publish never",
+    "smoke": "node smoke.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}
