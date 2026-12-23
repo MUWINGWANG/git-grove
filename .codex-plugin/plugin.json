@@ -1,0 +1,22 @@
+{
+  "name": "git-grove",
+  "version": "1.0.0",
+  "description": "Explore commits, branches and file changes beside your coding agent.",
+  "license": "MIT",
+  "author": {
+    "name": "MUWINGWANG"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Git Grove",
+    "shortDescription": "Review Git history beside your agent",
+    "longDescription": "Follow the commit graph, check whether a change reached main, and inspect file diffs. The read-only companion can follow the Codex window on macOS.",
+    "category": "Developer Tools",
+    "developerName": "MUWINGWANG",
+    "brandColor": "#127B60",
+    "defaultPrompt": [
+      "Show the commit graph for this project.",
+      "Check whether the latest commit is in main."
+    ]
+  }
+}

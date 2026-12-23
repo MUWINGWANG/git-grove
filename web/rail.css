@@ -1,0 +1,189 @@
+html[data-grove]{
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --wash:#f8f8f8;--ink:#3b3b3b;--text:#383838;--dim:#555;--muted:#646464;--paper:#fff;
+  --border:#c8c8c8;--line:#ddd;--hover:#ededed;--active:#e4efff;--deep:#07529f;--violet:#974000;--lav:#ffeadc;
+  --green:#276426;--red:#a41621;--blue:#005aa7;--bar:#efefef;--neutral:#dedede;
+  --ref-blue:#0969ce;--ref-orange:#ba4900;
+  --g0:#1377d4;--g1:#cf5000;--g2:#ab7300;--g3:#cb236d;--g4:#8252b8;--g5:#008174;--g6:#b8383b;--g7:#567900;--g8:#4358a5;
+  background:transparent;font:13px/1.5 var(--sans);color:var(--ink)
+}
+html[data-grove][data-theme=dark]{
+  --wash:#181818;--ink:#efefef;--text:#dedede;--dim:#c3c3c3;--muted:#aaa;--paper:#202020;
+  --border:#545454;--line:#404040;--hover:#303030;--active:#183858;--deep:#9dcaff;--violet:#ffbd87;--lav:#4e2e1b;
+  --green:#90d386;--red:#ff9e9e;--blue:#80c6ff;--bar:#252525;--neutral:#414141;
+  --g0:#57a3ff;--g1:#ff914d;--g2:#ffcb46;--g3:#f670a9;--g4:#c28ef2;--g5:#55c8be;--g6:#ff7777;--g7:#acd85b;--g8:#9baafa
+}
+/* A transparent document propagates body paint to its entire canvas.
+   Keep the canvas clear and paint only the curved, list-sized surface. */
+html[data-grove],html[data-grove] body{background:transparent}
+[data-grove] body{position:relative;isolation:isolate;overflow:hidden;border-radius:14px;user-select:none;-webkit-user-select:none}
+[data-grove] body::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--wash);border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line)}
+[data-grove] .top{border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;overflow:hidden}
+[data-grove=line] body{width:38px;border-radius:18px}
+[data-grove=list] body{width:min(209px,100vw)}
+/* The native frame shrinks after the hover has closed. Keep the list on
+   the Agent edge for every intermediate frame, including row changes. */
+[data-grove=list][data-native-edge=left] body{margin-left:max(0px,100vw - 209px)}
+[data-grove] main{padding:0;overflow:hidden;border-radius:0 0 14px 14px}
+[data-grove=line] main{border-radius:0 0 18px 18px}
+[data-grove] :is(.identity,.divider,.top>.spacer,.heading,#handle,#common,#stamp,#loaded,#lift){display:none}
+[data-grove] .rail-counts{display:none}
+[data-grove] .panel{border:0;border-radius:0;box-shadow:none;background:transparent}
+[data-grove] .top{padding:0 4px 0 0;height:32px;gap:0;background:transparent;border:0}
+[data-grove] #sprig{width:24px;height:32px;flex:none;color:var(--dim);cursor:grab;touch-action:none}
+[data-grove] #sprig:active{cursor:grabbing}
+[data-grove=list] #sprig svg:first-child,[data-grove=line] #sprig .grip{display:none}
+.railTools{display:flex;align-items:center;margin-left:auto}
+[data-grove] .railTools .tool{width:24px;height:26px;border-radius:4px;color:var(--text)}
+.railTools .icon{width:16px;height:16px}
+[data-grove] #stick[aria-pressed=true]{color:var(--deep);background:var(--active)}
+#actions{position:absolute;left:6px;right:6px;top:31px;z-index:8;max-height:calc(100dvh - 38px);overflow:auto;background:var(--paper);padding:4px;box-shadow:0 4px 10px #0002;border:1px solid var(--line);border-radius:10px}
+#actions button{padding:5px 12px;width:100%;justify-content:flex-start;gap:9px;font-size:12px}
+#actions #liveText{display:inline}
+#dockOptions{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+#actions #dockOptions button{height:29px;justify-content:center;padding:0 3px}
+#actions #dockOptions button[aria-pressed=true]{background:var(--active);font-weight:600;color:var(--deep);box-shadow:inset 0 0 0 1px var(--blue)}
+html[data-grove][data-web-dock] body{margin-left:var(--web-left)}
+html[data-grove][data-web-dock] main.inspect .details,html[data-grove][data-web-dock] body>.hover-card{left:var(--web-popup);right:auto}
+[data-grove] #repo{font-size:12px;flex:1;padding:3px 2px;gap:2px;overflow:hidden;justify-content:flex-start}
+[data-grove] #repo svg:first-child{display:none}
+[data-grove] #repoName{font-weight:600}
+[data-grove] .history:not(.show-refs) :is(.compare,.filters){display:none}
+[data-grove] .compare{padding:1px 4px 4px;gap:2px}
+[data-grove] .compare .ref{flex:1 1 auto;max-width:calc(50% - 13px);font-size:12px;padding:4px 5px;gap:1px;border-radius:4px}
+[data-grove] .ref b{font-weight:500}
+[data-grove] .ref svg:first-child{display:none}
+[data-grove] .ref svg:last-child{width:11px;height:14px}
+[data-grove] #swap{width:24px;height:24px}
+[data-grove] #swap .icon{width:13px;height:13px}
+[data-grove] .filters{padding:0 5px;border-bottom:1px solid var(--line)}
+[data-grove] #tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;flex:1}
+[data-grove] #tabs button{font-size:12px;height:25px;gap:3px;padding:0 1px}
+[data-grove] #tabs button.on:after{left:0;right:0;bottom:0;background:var(--deep)}
+[data-grove] #tabs .count{font-size:11px;line-height:15px;padding:0 3px}
+[data-grove] #tabs svg{display:none}
+[data-grove] #timeline{scrollbar-width:thin;overflow-x:hidden}
+[data-grove] #timeline::-webkit-scrollbar{width:9px}
+[data-grove] #timeline::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 28%,transparent)}
+[data-grove] .row{--height:24px;--row-bg:var(--wash);background:var(--row-bg);box-shadow:none;grid-template-columns:var(--track) minmax(0,1fr);grid-template-rows:24px;padding:0 max(0px,calc(12px - var(--gutter,0px))) 0 0;column-gap:0;height:24px}
+[data-grove] .row .glyph{height:24px;max-height:24px}
+[data-grove] .row.selected{--row-bg:color-mix(in srgb,var(--hover) 54%,var(--wash))}
+[data-grove] .row:hover,[data-grove] .row[aria-controls]{--row-bg:var(--hover)}
+[data-grove] #timeline:focus-visible .selected,[data-grove] :focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+[data-grove] #timeline:focus-visible{outline:none}
+.rail-copy{display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap}
+.rail-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font:400 13px/20px var(--sans)}
+.head .rail-title{font-weight:600;letter-spacing:-.25px}
+.rail-copy:has(.base) .rail-title{letter-spacing:-.16px}
+.rail-tag{display:inline-flex;align-items:center;border-radius:18px;font:12px/18px var(--sans);padding:0 4px 0 3px;gap:2px;max-width:min(122px,72%);background:var(--neutral);color:var(--text);flex:none;white-space:nowrap}
+.rail-tag span{overflow:hidden;text-overflow:ellipsis}
+.rail-tag .icon,.hover-card .icon{width:13px;height:13px}
+.rail-tag:is(.head,.left){color:white;background:var(--ref-blue)}
+.rail-tag.base{color:white;background:var(--ref-orange)}
+[data-grove] .status{height:25px;padding:0 3px;gap:2px;background:var(--wash);border-top:1px solid var(--line)}
+[data-grove] .status #branchBar{max-width:100%;padding:0 5px;gap:5px;justify-content:flex-start;flex:0 1 auto;color:var(--ink);background:transparent;font-size:12px;height:24px}
+[data-grove] .status #branchBar span{overflow:hidden;text-overflow:ellipsis}
+[data-grove] .status #branchBar:hover{background:var(--hover)}
+[data-grove] #more{height:24px;flex:none;font-size:11px;padding:0 5px}
+[data-grove] #back{display:flex}
+[data-grove] main:not(.inspect) .details{display:none}
+[data-grove] main.inspect .history{display:flex}
+[data-grove] main.inspect .details{
+  display:flex;position:fixed;left:216px;z-index:4;width:362px;max-height:calc(100dvh - 12px);
+  border-radius:13px;background:var(--wash);border:1px solid var(--border);overflow:visible;
+  box-shadow:0 3px 12px #0002
+}
+[data-grove][data-preview-side=left] main.inspect .details{left:auto;right:216px}
+[data-grove] .details:not(.range) .intro>:is(h2,.by,.msg,.smallText),[data-grove] .details:not(.range) #copyID{display:none}
+[data-grove] .details .intro{padding:5px 12px 10px}
+[data-grove] .details .parents,[data-grove] .details .flagline{margin-top:6px}
+[data-grove] .details #details{border-radius:0 0 13px 13px;flex:0 1 auto}
+[data-grove] .details .detailTitle{flex-direction:row-reverse;padding:0 6px 0 12px;height:32px}
+[data-grove] .details .detailTitle b{margin-right:auto;font-size:12px}
+[data-grove] .details .detailTitle .spacer{display:none}
+[data-grove] .details .detailTitle #back{margin:0;width:26px;height:26px}
+[data-grove] .details .pinned-summary{position:static;width:auto;border:0;box-shadow:none;max-height:46dvh;border-radius:12px 12px 0 0;flex:none}
+[data-grove] .details .pinned-summary .preview-scroll{max-height:46dvh}
+[data-grove] .details .pinned-summary:before,[data-grove] .details .pinned-summary:after{display:none}
+[data-grove] main.inspect .details:not(.offscreen):before{content:"";position:absolute;top:var(--tip);left:-5px;width:8px;height:8px;transform:translateY(-50%) rotate(45deg);border:1px solid var(--border);border-width:0 0 1px 1px;background:var(--wash)}
+[data-grove][data-preview-side=left] main.inspect .details:not(.offscreen):before{left:auto;right:-5px;transform:translateY(-50%) rotate(225deg)}
+[data-grove][data-preview-side=inset] main.inspect .details{left:5px;top:auto;bottom:5px;max-height:55dvh}
+[data-grove][data-preview-side=inset] main.inspect .details:before{display:none}
+[data-grove][data-preview-side=inset] main.inspect .history{margin-bottom:calc(55dvh + 9px)}
+[data-grove][data-preview-side=inset] .details .pinned-summary,[data-grove][data-preview-side=inset] .details .pinned-summary .preview-scroll{max-height:25dvh}
+[data-grove] .detailTitle{height:41px;font-size:13px;border-top:1px solid var(--line);padding:0 14px 0 10px;gap:2px}
+[data-grove] .intro{padding:13px 15px}
+[data-grove] .intro h2{font-size:15px;line-height:1.5}
+[data-grove] .by{margin-top:11px}
+[data-grove] .sectionTitle{padding:11px 15px 5px}
+[data-grove] .file{padding:7px 14px;gap:8px}
+[data-grove] .fileName{font-size:12px}
+[data-grove] .dir{font-size:11px}
+[data-grove] #details,[data-grove] #diff{user-select:text;-webkit-user-select:text}
+[data-grove] #diff{max-height:100dvh;max-width:100vw;height:100dvh;width:100vw;border-radius:14px}
+[data-grove] #diff .diffBody #fileNav{display:none}
+[data-grove] #queryBar{padding:0 4px;margin:4px}
+[data-grove] #query{font-size:12px}
+[data-grove] #pathSearch{margin:0 4px 4px;padding:0 3px}
+[data-grove=line] :is(.railTools,#repo,.compare,.filters,.status,#pathSearch,#queryBar,#actions,.rail-copy){display:none!important}
+[data-grove=line] .top{justify-content:center;padding:0}
+[data-grove=line] #sprig{width:38px;color:var(--deep)}
+[data-grove=line] .rail-counts{display:flex;order:1;flex-direction:column;gap:2px;padding:0 0 7px;align-items:center}
+[data-grove=line] .rail-counts button{font:600 11px/24px var(--mono);border-radius:5px;width:27px;letter-spacing:-.5px}
+#countL{color:var(--deep);background:var(--active)}
+#countR{color:var(--violet);background:var(--lav)}
+[data-grove=line] .row{grid-template-columns:1fr;padding:0}
+[data-grove=line] #lift{display:flex;width:30px;height:25px;margin:0 auto;flex:none;color:var(--dim)}
+[data-grove=line] #rows .empty{padding:10px 0}
+[data-grove=line] #rows .empty span{display:none}
+[data-grove=line] #rows .empty .icon{width:15px;height:15px}
+[data-grove=line] #timeline{scrollbar-width:none}
+[data-grove=line] #timeline::-webkit-scrollbar{display:none}
+.hover-card{
+  position:fixed;left:216px;width:362px;z-index:5;box-shadow:0 2px 8px #0002;background:var(--wash);
+  border:1px solid var(--border);border-radius:12px;font:13px/20px var(--sans);color:var(--ink);
+  overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:auto
+}
+.hover-card:before{content:"";position:absolute;top:var(--tip);left:-5px;width:8px;height:8px;transform:translateY(-50%) rotate(45deg);border:1px solid var(--border);border-width:0 0 1px 1px;background:var(--wash)}
+.hover-card:after{content:"";position:absolute;inset:0 100% 0 auto;width:9px}
+[data-preview-side=left] .hover-card{left:auto;right:216px}
+[data-preview-side=left] .hover-card:before{left:auto;right:-5px;transform:translateY(-50%) rotate(225deg)}
+[data-preview-side=left] .hover-card:after{inset:0 auto 0 100%}
+[data-preview-side=inset] .hover-card{left:5px}
+[data-preview-side=inset] body>.hover-card .preview-scroll{max-height:var(--card-cap)}
+[data-preview-side=inset] .hover-card:before,[data-preview-side=inset] .hover-card:after{display:none}
+.preview-scroll{max-height:calc(100dvh - 12px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:inherit}
+.hover-card section,.hover-card footer{padding:5px 10px}
+.hover-card section+section,.hover-card footer{border-top:1px solid var(--line)}
+.preview-by{font-size:12.5px}
+.preview-by .icon{display:inline-block;vertical-align:-2px;margin-right:4px}
+.preview-by b,.mail,.hover-card footer{color:var(--blue)}
+.preview-body{white-space:pre-wrap;unicode-bidi:plaintext}
+.preview-refs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.preview-refs .rail-tag{max-width:100%;white-space:normal}
+.preview-refs .rail-tag span{overflow:visible}
+.hover-card footer{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--bar);padding:0 10px}
+.hover-card footer :is(button,a){display:inline-flex;align-items:center;gap:4px;min-height:25px;font:inherit;color:inherit;text-decoration:none}
+.hover-card footer :is(button,a):hover{text-decoration:underline}
+.hover-card .manual-copy{white-space:normal;word-break:break-all;user-select:text;-webkit-user-select:text}
+
+[data-grove][data-dragging] #sprig{cursor:grabbing;color:var(--deep);background:var(--active)}
+[data-grove] #sprig{border-radius:12px}
+[data-grove] #sprig:hover{color:var(--deep);background:var(--active)}
+/* Only if the entire free strip beside the host is narrower than the list. */
+@media(max-width:208px){
+  [data-grove=list] :is(#range,#searchBtn,#stick,#more,.rail-copy .rail-tag){display:none}
+  [data-grove=list] .top{padding-right:2px}
+  [data-grove=list] #repo .icon{display:none}
+  [data-grove=list] #dockOptions{grid-template-columns:1fr}
+  [data-grove=list] #actions{left:2px;right:2px}
+  [data-grove=list] #actions button{padding:4px 2px;gap:2px;justify-content:center}
+  [data-grove=list] #actions button svg{display:none}
+  [data-grove=list] .details .detailTitle{padding:0 4px}
+  [data-grove=list] .details .detailTitle b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  [data-grove=list] .hover-card{font-size:12px;line-height:18px}
+  [data-grove=list] .hover-card section{padding:5px 6px}
+  [data-grove=list] .hover-card .preview-by{font-size:12px}
+  [data-grove=list] .hover-card .preview-by time{display:block}
+  [data-grove=list] .hover-card footer{gap:1px;padding:1px 4px;overflow-wrap:anywhere}
+}

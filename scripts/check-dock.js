@@ -1,0 +1,78 @@
+'use strict'
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path')
+const {chromium}=require('playwright-core')
+const {demo}=require('./fixture')
+const {configure,start,server}=require('../server')
+const f=demo()
+fs.writeFileSync(path.join(f.root,'projects.json'),JSON.stringify([f.dir]))
+configure({folder:f.root,manualOnly:true})
+async function verifyNodes(p){
+ const nodes=await p.locator('#rows .row').evaluateAll(rows=>rows.map(row=>{
+   const all=row.querySelectorAll('.glyph [data-node]')
+   const dot=all[0]?.getBoundingClientRect(),title=row.querySelector('.rail-title')?.getBoundingClientRect()
+   return all.length===1&&dot?.width>=8&&dot.left>=row.getBoundingClientRect().left&&dot.right<title.left&&
+     Math.abs(dot.y+dot.height/2-title.y-title.height/2)<.6
+ }))
+ assert(nodes.length&&nodes.every(Boolean),'each title needs one visible commit marker on its centerline')
+}
+async function check(browser,url){
+ const p=await browser.newPage({locale:'zh-CN',viewport:{width:680,height:450}})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(4500)
+ await p.goto(url,{timeout:30000})
+ const grab=p.locator('#sprig'),history=p.locator('.history'),card=p.locator('#commitPreview'),row=p.locator('[data-entry="2"]')
+ await row.waitFor()
+ await verifyNodes(p)
+ const drag=async x=>{
+   const box=await grab.boundingBox()
+   await p.mouse.move(box.x+10,box.y+10);await p.mouse.down()
+   const mid=(box.x+10+x)/2
+   await p.mouse.move(mid,18,{steps:4})
+   const during=await grab.boundingBox()
+   assert(Math.abs(during.x+10-mid)<2,'grip should follow the pointer continuously')
+   await p.mouse.move(x,20,{steps:4});await p.mouse.up()
+   assert(await p.locator('#actions').isHidden())
+ }
+ await drag(664)
+ assert.equal((await history.boundingBox()).x,471)
+ await row.hover()
+ await card.locator('button').waitFor()
+ let box=await card.boundingBox()
+ assert(box.x>=0&&box.x+box.width<471)
+ await row.click()
+ await p.locator('#details .file').first().waitFor()
+ await drag(13)
+ assert.equal((await history.boundingBox()).x,0)
+ assert((await p.locator('.details').boundingBox()).x>209)
+ await p.locator('#back').click()
+ await grab.click()
+ await p.locator('[data-dock-option=free]').click()
+ await drag(236)
+ assert.equal((await history.boundingBox()).x,226)
+ await p.mouse.move(610,300)
+ await p.evaluate(()=>{window.railExit();window.railFold();window.railActive(false);window.railActive(true)})
+ await p.keyboard.press('Escape')
+ await p.waitForTimeout(600)
+ assert.equal((await history.boundingBox()).width,209)
+ assert(await p.locator('#fold').isHidden())
+ await p.locator('#railMenu').click()
+ await p.locator('[data-dock-option=right]').click()
+ await p.setViewportSize({width:300,height:450})
+ await row.hover()
+ await card.locator('button').waitFor()
+ assert.equal(await p.locator('html').getAttribute('data-preview-side'),'inset')
+ await row.click()
+ await p.locator('#details .file').first().waitFor()
+ const list=await history.boundingBox(),details=await p.locator('.details').boundingBox()
+ assert(list.height>75&&list.y+list.height<=details.y&&details.x>=0&&details.x+details.width<=300)
+ await verifyNodes(p)
+ assert.deepEqual(errors,[])
+ console.log('PASS · one node per commit, both drag directions, free stays open, narrow split')
+}
+;(async()=>{
+ const url=(await start()).replace('/#','/rail#')
+ const browser=await chromium.launch({channel:'chrome',headless:true})
+ try{await check(browser,url)}finally{await browser.close()}
+})().catch(e=>{console.error(String(e.stack||e).replace(/[a-f0-9]{64}/g,'[redacted]'));process.exitCode=1}).finally(()=>{server.close();f.clean()})

@@ -1,0 +1,60 @@
+'use strict'
+const {demo}=require('./fixture'),{configure,start,server}=require('../server')
+const path=require('node:path'),fs=require('node:fs'),{spawn}=require('node:child_process')
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const f=demo()
+fs.writeFileSync(path.join(f.root,'projects.json'),JSON.stringify([f.dir]))
+configure({folder:f.root,manualOnly:true})
+;(async()=>{
+ const url=(await start()).replace('/#','/rail#')
+ if(process.argv[2]==='native'){
+   const p=spawn('local/GroveRail',['--check'],{env:{...process.env,GROVE_LOCAL_URL:url},stdio:['ignore','inherit','inherit']})
+   await new Promise((resolve,reject)=>p.on('exit',c=>c?reject(Error('native '+c)):resolve()))
+   return
+ }
+ const browser=await chromium.launch({channel:'chrome',headless:true})
+ try{
+   const page=await browser.newPage({locale:'zh-CN',viewport:{width:38,height:618}})
+   const errors=[]
+   page.on('pageerror',e=>errors.push(e.message))
+   await page.goto(url.replace('/rail#','/rail?compact#'))
+   page.setDefaultTimeout(20000)
+   await page.waitForSelector('#rows .row')
+   await page.waitForTimeout(220)
+   fs.mkdirSync('review',{recursive:true})
+   const shot=async n=>{await page.waitForTimeout(160);await page.screenshot({path:'review/'+n+'.png',omitBackground:true})}
+   await shot('line')
+   await page.click('#lift');await page.setViewportSize({width:209,height:618})
+   await page.waitForSelector('.rail-title')
+   await shot('list')
+   await page.locator('.row').first().click()
+   await page.setViewportSize({width:591,height:618})
+   await page.waitForSelector('#details .file')
+   await shot('details')
+   await page.locator('#details .file').nth(1).click()
+   await page.setViewportSize({width:690,height:760})
+   await page.waitForSelector('#patch .plus')
+   await shot('patch')
+   await page.keyboard.press('Escape');await page.setViewportSize({width:591,height:618})
+   await page.click('#back')
+   await page.click('#range')
+   await page.waitForSelector('#rangeFrom')
+   await page.click('#back')
+   await page.click('#searchBtn')
+   await page.fill('#pathQuery','src/calendar.js')
+   await page.press('#pathQuery','Enter')
+   await page.waitForSelector('#pathSearch.applied')
+   assert.equal(await page.locator('.row').count(),3)
+   await page.click('#stopSearch')
+   const primary=await page.locator('#repoName').innerText()
+   assert.equal(primary,'spring-garden')
+   await page.click('#fold')
+   await page.waitForSelector('[data-grove=line]')
+   assert.deepEqual(errors,[])
+   if(process.platform==='darwin'){
+     require('node:child_process').execFileSync('swift',['test/alpha.swift','review/line.png','review/list.png','review/details.png'],{stdio:'inherit'})
+   }
+   console.log('PASS · rail, hover list, details, diff, range, path filter, collapse')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(String(e).replace(/[a-f0-9]{64}/g,"[redacted]"));process.exitCode=1}).finally(()=>{server.close();f.clean()})

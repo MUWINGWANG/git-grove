@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="grove" content="__SESSION__">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Git Grove · 提交图</title>
+<link rel="icon" href="./grove.svg">
+<link rel="stylesheet" href="./style.css">
+<script src="./graph.js" defer></script>
+<link rel="stylesheet" href="./rail.css">
+<script src="./app.js" defer></script>
+<script src="./hover.js" defer></script>
+<script src="./rail.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="identity"><img width="32" height="32" src="./grove.svg" alt=""><b>Git Grove</b></div>
+  <span class="divider"></span>
+  <button id="repo" class="picker" title="切换或添加项目 (⌘ K)" data-en-title="Switch or add a project (⌘ K)"><i data-icon="folder"></i><b id="repoName" data-en="Select a project">选择项目</b><i data-icon="chevron"></i></button>
+  <span class="spacer"></span>
+  <button id="live" class="bare" title="暂停自动刷新" data-en-title="Pause automatic refresh"><span class="lamp"></span><span id="liveText" data-en="Auto-refresh">自动刷新</span></button>
+  <button id="refresh" class="tool" title="立即刷新" data-en-title="Refresh now" aria-label="立即刷新" data-en-aria-label="Refresh now"><i data-icon="refresh"></i></button>
+  <button class="tool" hidden id="browser" title="复制本机浏览器链接，可在 Codex 中打开" data-en-title="Copy local link for Codex" aria-label="复制本机浏览器链接" data-en-aria-label="Copy local link"><i data-icon="browser"></i></button><span class="divider end"></span>
+  <button id="theme" class="tool" title="切换明暗主题" data-en-title="Switch theme" aria-label="切换明暗主题" data-en-aria-label="Switch theme"><i data-icon="moon"></i></button>
+  <button id="help" class="tool" title="使用说明与快捷键" data-en-title="Guide and keyboard shortcuts" aria-label="使用说明" data-en-aria-label="Help"><i data-icon="help"></i></button>
+</header>
+<main>
+<section class="history panel">
+  <div class="compare">
+    <button id="left" class="ref refL" title="选择要查看的分支" data-en-title="Select a branch"></button>
+    <button id="swap" class="tool" title="交换两边的分支" data-en-title="Swap branches" aria-label="交换分支" data-en-aria-label="Swap branches"><i data-icon="swap"></i></button>
+    <button id="base" class="ref refR" title="选择对比分支" data-en-title="Compare with another branch"></button>
+    <span class="spacer"></span>
+    <button id="common" class="ancestor"></button>
+  </div>
+  <div class="filters">
+    <div role="group" aria-label="提交范围" data-en-aria-label="Commit range" id="tabs"></div>
+    <span class="spacer"></span>
+    <button class="tool" id="range" title="比较分支的文件变化" data-en-title="Compare changed files" aria-label="比较分支的文件变化" data-en-aria-label="Compare changed files" hidden><i data-icon="diff"></i></button>
+    <button class="tool" id="searchBtn"  title="搜索提交 (⌘ F)" data-en-title="Search commits (⌘ F)" aria-label="搜索提交" data-en-aria-label="Search commits"><i data-icon="search"></i></button>
+  </div>
+  <div class="query" id="queryBar" hidden><i data-icon="search"></i><input id="query" placeholder="标题、作者、ID 或日期" data-en-placeholder="Subject, author, ID or date" autocomplete="off" spellcheck="false"><button id="stopSearch" class="tool" title="收起搜索" data-en-title="Close search"><i data-icon="x"></i></button></div>
+  <form id="pathSearch" hidden><input id="pathQuery" placeholder="按文件或目录过滤，如 src/calendar.js" data-en-placeholder="Filter by path, e.g. src/calendar.js" autocomplete="off" spellcheck="false"><button class="text" type="submit" data-en="Apply">应用路径</button></form>
+  <div id="headRow"  class="grid heading"><span id="gHead" data-en="Graph">分支图</span><span data-en="Subject">提交说明</span><span class="author" data-en="Author">作者</span><span class="when" data-en="Date">提交时间</span><span class="sha" data-en="Commit ID">提交 ID</span></div>
+  <div id="timeline" tabindex="0" role="listbox" aria-label="提交历史" data-en-aria-label="Commit history"><div id="rows"></div></div>
+  <div class="status"><span id="loaded" data-en="Loading local projects…">正在读取本机项目…</span><span class="spacer"></span><button id="more" hidden data-en="Load older commits">加载更早提交</button><span id="stamp"></span></div>
+</section>
+<div id="handle" aria-hidden="true"></div>
+<aside class="details panel" id="aside">
+  <div class="detailTitle"><button class="tool" id="back" aria-label="返回提交历史" data-en-aria-label="Back to history" title="返回提交历史" data-en-title="Back to history"><i data-icon="back"></i></button><b data-en="Commit details">提交详情</b><span class="spacer"></span><button class="copy hash" id="copyID" hidden></button></div>
+  <div id="details"></div>
+</aside>
+</main>
+<dialog id="choices"><div class="dialogTitle"><h2 id="choiceTitle"></h2><span class="spacer"></span><button data-close class="tool" aria-label="关闭" data-en-aria-label="Close"><i data-icon="x"></i></button></div>
+  <label class="query"><i data-icon="search"></i><input id="choiceSearch" autocomplete="off" spellcheck="false"></label>
+  <div id="options"></div>
+  <div id="addRow"><button class="soft" id="pick"><i data-icon="plus"></i><span data-en="Choose folder">选择文件夹</span></button><button class="text" id="add" data-en="Paste project path">粘贴项目路径</button></div>
+  <form id="pathRow" hidden><input id="path" placeholder="~/Projects/项目名称" data-en-placeholder="~/Projects/my-project" autocomplete="off" spellcheck="false"><button class="soft" type="submit" data-en="Add">添加</button></form>
+  <div id="choiceError" role="alert" hidden></div>
+</dialog>
+<dialog id="diff">
+  <div class="dialogTitle"><i data-icon="diff"></i><b id="diffTitle" data-en="File changes">文件差异</b><span class="spacer"></span><button class="tool" id="prev" title="上一个文件 (←)" data-en-title="Previous file (←)" aria-label="上一个文件" data-en-aria-label="Previous file"><i data-icon="back"></i></button><span id="fileNumber"></span><button class="tool" id="next" title="下一个文件 (→)" data-en-title="Next file (→)" aria-label="下一个文件" data-en-aria-label="Next file"><i data-icon="forward"></i></button><button data-close class="tool" aria-label="关闭" data-en-aria-label="Close"><i data-icon="x"></i></button></div>
+  <div class="diffBody"><div id="fileNav"></div><div id="fileView"><div id="fileHead"></div><div id="patch"></div></div></div>
+</dialog>
+<dialog id="info">
+  <div class="dialogTitle"><img width="27" height="27" src="./grove.svg" alt=""><h2>Git Grove</h2><span class="spacer"></span><button data-close class="tool" aria-label="关闭" data-en-aria-label="Close"><i data-icon="x"></i></button></div>
+  <div class="reading">
+    <h3 data-en="Reading the graph">读懂分支图</h3>
+    <p data-en="Each dot is one commit. Follow the lines down to its parents. A double circle marks a merge. Colors distinguish paths. A branch label marks the tip of that branch.">每个圆点代表一次提交。沿线往下看能追溯父提交，带内圈的圆点表示合并。线条颜色用于区分路径，分支名标记实际的分支顶端。</p>
+    <p data-en="Select either branch to change the comparison. Counts show commits unique to each side by ID and ancestry. A rebase or squash can give the same changes new IDs.">顶部可以换任一侧的分支。两侧独有的数量按提交 ID 和祖先关系计算。变基或压缩合并后，内容相同的提交可能有不同 ID。</p>
+    <p data-en="Choose a commit to see its files, then a file to see its diff. For a merge, the first parent is the default. Switch parents to see what came from the other side.">点提交看文件，再点文件看差异。合并提交默认和第一位父提交比较，切换父提交可以看到另一侧合入的内容。</p>
+    <p data-en="Use the button next to Search to compare the current branch with the merge base or the other branch tip. Search loaded commits by date (2026-06-12), author, subject or ID. Filter results by file or folder.">点放大镜左侧的对比按钮，可以看从共同祖先到当前分支的累计文件变化，也可以直接比较两个分支的最新版本。搜索支持日期（如 2026-06-12）、作者、标题和提交 ID，还能按项目内路径过滤。筛选只在已载入的历史中显示匹配项。</p>
+    <h3 data-en="Local and read-only">仅在本机读取</h3>
+    <p data-en="Git Grove checks local commits every 15 seconds while visible. Remote branches reflect your last sync. Git Grove never fetches, pushes or modifies the repository.">每 15 秒检查当前项目，页面隐藏时暂停。远端分支表示本机最近一次同步的记录。看板不会自动拉取、推送或修改仓库。只展示已提交的改动。</p>
+    <p data-en="Git Grove looks for projects in common folders such as ~/Projects and ~/Code. Choose the project name to add a folder or switch worktrees.">自动发现 ~/Projects、~/Code 等开发目录 下的常用项目。点左上角的项目名，可以添加其他目录或切换工作区。</p>
+    <h3 data-en="Keyboard shortcuts">快捷键</h3>
+    <dl><dt data-en="Switch project">切换项目</dt><dd>⌘ K</dd><dt data-en="Search loaded commits">搜索已载入的提交</dt><dd>⌘ F</dd><dt data-en="Select a commit">上下选提交</dt><dd>↑ ↓</dd><dt data-en="Open first file">打开首个文件</dt><dd>Enter</dd><dt data-en="Switch files">切换文件</dt><dd>← →</dd><dt data-en="Close or go back">关闭弹窗或返回</dt><dd>Esc</dd></dl>
+  </div>
+</dialog>
+<div id="notice" role="status" hidden></div>
+</body>
+</html>
