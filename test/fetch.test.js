@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),{EventEmitter}=require('node:events')
 const {demo}=require('../scripts/fixture')
-const {createFetcher,fetchMain}=require('../fetch')
+const {createFetcher,fetchMain,findFetchGit}=require('../fetch')
 const delay=ms=>new Promise(r=>setTimeout(r,ms))
 async function until(check){for(let i=0;i<150;i++){if(await check())return;await delay(20)}assert.fail('fetch state did not settle')}
 function remote(f){const dir=path.join(f.root,'remote.git');f.git('clone','--bare','-q',f.dir,dir);f.git('remote','add','origin',dir);return dir}
@@ -86,4 +86,22 @@ test('switching away and back respects the fetch interval',async t=>{
  const b=new EventEmitter();await manager.subscribe(f.dir,b)
  await delay(100);assert.equal(calls,1,'refocusing must not cause a new fetch burst')
  await until(()=>calls===2);b.emit('close')
+})
+
+test('background fetch rejects a local-only Git without HTTPS transport',async t=>{
+ const f=demo('en');t.after(f.clean)
+ const executable=path.join(f.root,'git'),helpers=path.join(f.root,'helpers')
+ fs.writeFileSync(executable,'');fs.mkdirSync(helpers)
+ assert.equal(await findFetchGit([executable],async()=>helpers),'')
+ fs.writeFileSync(path.join(helpers,process.platform==='win32'?'git-remote-https.exe':'git-remote-https'),'')
+ assert.equal(await findFetchGit([executable],async()=>helpers),executable)
+})
+
+test('a missing network-capable Git disables fetch without disabling local history',async t=>{
+ const f=demo('en');t.after(f.clean);remote(f)
+ const manager=createFetcher({folder:f.root,findGit:async()=>''});t.after(()=>manager.close())
+ const state=await manager.status(f.dir)
+ assert.equal(state.available,false);assert.equal(state.state,'no-git')
+ await assert.rejects(manager.set(f.dir,true))
+ assert.ok((await require('../git').history(f.dir,{focused:true,trackMain:true})).commits.length)
 })

@@ -40,6 +40,7 @@ async function refreshFetchSettings(enabled){
   $('backgroundFetch').title=labelFor('仅此仓库；查看时每 2 分钟获取 origin 主线，不合并、不切分支、不修改文件。','This repository only. Fetch origin main every 2 minutes while viewing; no merge, checkout or file changes.')
   const messages={off:labelFor('关闭时只显示本机已有记录','Off: use locally available refs'),
    'no-remote':labelFor('这个仓库没有 origin 远端','This repository has no origin remote'),
+   'no-git':labelFor('后台 fetch 需要系统 Git；本地历史仍可查看','Background fetch needs system Git; local history remains available'),
    'remote-changed':labelFor('远端地址已改变，请重新开启','Remote changed; enable again to allow fetching'),
    fetching:labelFor('正在获取远端主线…','Fetching remote main…'),
    error:labelFor('获取失败，将自动重试；本地历史仍可查看','Fetch failed; will retry. Local history remains available.')}

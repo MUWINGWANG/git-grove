@@ -28,6 +28,8 @@ Git Grove keeps a **read-only commit graph** beside your coding agent. It docks 
 
 **Every installer includes Git.** Download the package for your desktop. You can use Git Grove without installing Git, Node.js, an IDE or a plugin. No GitHub sign-in or API key is required.
 
+The optional background-fetch switch uses an existing system Git with network transport support. If it is unavailable, fetching stays disabled and local viewing still works with the bundled Git.
+
 | Desktop | Installation |
 | --- | --- |
 | Windows x64 | Run the EXE installer, then open **Git Grove**. |
