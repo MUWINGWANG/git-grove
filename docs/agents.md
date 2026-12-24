@@ -6,7 +6,7 @@ Open a repository you trust in Git Grove. Start two conversations that use diffe
 
 | Client | How Git Grove chooses a project |
 | --- | --- |
-| Codex desktop | A unique window title can identify a named, unarchived local thread. Git Grove uses its working directory and recorded Git branch. A linked worktree uses its own current `HEAD`. |
+| Codex desktop | Git Grove matches the visible window title to a named local chat, then checks that chat’s working directories and recorded branch. |
 | Cursor | A local workspace can identify the selected composer. When the client exposes it, Git Grove uses that composer's worktree or tracked branch. With only a folder, it follows the workspace. |
 | Claude Code | A recognized terminal title can match a named, running local session. A prompt hook can supply the session and working directory when titles are generic. |
 | VS Code, Windsurf, Trae, Antigravity | Use a unique workspace name in the title or install the optional extension to identify a trusted local folder. |
@@ -18,6 +18,26 @@ The clients control what metadata is available. A generic window title, duplicat
 **On Mac**, if the footer says **Manual**, click it and choose **Allow window titles…**. macOS may request Screen Recording access to expose other apps’ window titles. Choose whether to grant it in System Settings, then reopen Git Grove if requested. Git Grove uses window metadata and does not capture screen images. You can leave access off and choose a project manually. When existing Accessibility permission provides a focused window title, Git Grove can use that too.
 
 **On Windows and Linux**, add each trusted root in Git Grove once. Linux tracking works with X11 and supported XWayland windows. Use **Float** when an agent runs only on native Wayland.
+
+## How a Codex chat picks a checkout
+
+When two chats open the same project, each can run commands in a different Git worktree. Git Grove keeps the project name visible and follows the branch and commits in the worktree for the selected chat. This changes only the sidebar. Git Grove never switches your checkout.
+
+1. A branch you linked manually takes priority. Next comes a worktree explicitly assigned to the chat.
+2. Codex may keep the original project folder even after work moves elsewhere. If the last two commands in this chat ran in another project you added to Git Grove, the sidebar follows that project’s current `HEAD`. One visit to another folder does not establish a new project. Automatic discovery alone cannot authorize this switch.
+3. Within the original repository, Git Grove checks the most recent matching directory against Git’s worktree registration in both directions. It uses the linked worktree’s current `HEAD` or the branch recorded for the original checkout. When no branch was recorded, it uses the checkout’s current `HEAD`.
+
+A forked chat can inherit an older conversation’s directory history. When the local index includes creation times, Git Grove ignores commands from before the fork. It uses the new chat’s own branch until the chat starts working elsewhere.
+
+An attached thread with the same title and workspace as its parent can appear twice in the local index. Git Grove treats that pair as the parent window. It can follow a separately named side chat independently. If independent chats share a title, give them distinct names so the window title identifies the right one.
+
+## Find main
+
+Blue marks the branch you are following. Orange marks `main` and its remote counterpart. When `main` and `origin/main` share a commit, the cloud stays on that one dot. Hover to see both names.
+
+If a tip is offscreen or behind a preview, click its label at the bottom to locate the commit. If the histories have diverged, the same button opens the main commit directly. Your selected branch stays in view.
+
+If the repository has no `main`, Git Grove uses the locally recorded default branch, `master` or the sole tracked upstream under its actual name. Remote labels reflect the last local fetch.
 
 ## Link a branch yourself
 
@@ -68,6 +88,8 @@ A client may pass the full hook input, including prompt text, to the local scrip
 
 ## Local state
 
-The desktop process resolves recognized window titles and local metadata on this machine. It reads selected fields from Codex thread metadata, Cursor workspace and composer metadata, or Claude Code session files. These local formats can change. The graph renderer receives a validated project and branch, without the raw window title or session ID. Git Grove does not scan conversation transcripts.
+The desktop process resolves recognized window titles and local metadata on this machine. It reads selected fields from Codex thread metadata, Cursor workspace and composer metadata, or Claude Code session files. These local formats can change. The graph renderer receives a validated project and branch, without the raw window title or session ID. Git Grove does not search chat text.
+
+For a recognized Codex chat in a trusted project, a read-only SQLite query requests only the `cwd` field from up to 12 recent `commandExecution` entries within the latest 128 positions in that chat’s local index. It compares creation timestamps when available. The query returns no commands, outputs or messages. The entry format and database are optional. When the chat changes or following stops, Git Grove stops tracking the previous selection.
 
 Git Grove stores linked project identifiers and branch names in `follow.json`. The temporary `bridge.json` is separate from the main service's `connection.json`. Keep both private. On Mac the app uses `~/Library/Application Support/Git Grove`. A standalone plugin service uses `~/.git-grove`. Windows and Linux use the app data directory under `projects`.

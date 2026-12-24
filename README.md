@@ -38,11 +38,13 @@ Git Grove puts a read-only Git history beside the conversation. Hover over a dot
 
 **Linux docking requires X11 or an agent visible through XWayland.** Use **Float** for a native Wayland-only agent.
 
+Blue marks the selected branch. The orange cloud shows `origin/main` at the commit recorded by your last fetch. Branches that point to the same commit share a dot. If the tip is offscreen or behind a preview, use its label at the bottom to find it.
+
 ## Follow the current conversation
 
 | Where you work | What the sidebar can follow |
 | --- | --- |
-| Codex desktop | A uniquely named local thread, its recorded branch or its linked worktree |
+| Codex desktop | The active chat’s branch, its worktree or a saved project where the chat is now working |
 | Cursor | The selected composer when available, otherwise the active local workspace |
 | Claude Code | A matching named session in a supported terminal, or the folder reported by a prompt hook |
 | VS Code, Windsurf, Trae, Antigravity, Zed | The matching workspace. A [VSIX extension](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Editor.vsix) is available for compatible editors. |

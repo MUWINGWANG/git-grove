@@ -38,11 +38,13 @@ Git Grove 把只读的 Git 提交图放在对话旁边。鼠标指到圆点就�
 
 **Linux 吸附需要 X11 或可通过 XWayland 识别的窗口。** 原生 Wayland 窗口请选择「不吸附」。中文系统显示中文，其他系统默认显示英文。提交说明、作者和文件名保留原文。
 
+蓝色标出当前分支，橙色云标指向上次拉取时记录的 `origin/main`。本地和远端指向同一条提交时共用一个圆点。主线在屏幕外或被预览卡片遮住时，点底部标签即可定位或查看详情。没有 `main` 时，显示仓库实际的默认分支或上游名称。
+
 ### 跟随当前对话
 
 | 客户端 | 可以跟随什么 |
 | --- | --- |
-| Codex 桌面版 | 标题能唯一匹配的本地对话、记录的分支或独立工作树 |
+| Codex 桌面版 | 按标题匹配对话，跟随它的分支或工作树。在另一个已添加的项目里连续执行两次命令后，跟随那个项目的当前分支 |
 | Cursor | 可识别的当前对话，或当前本地工作区 |
 | Claude Code | 支持的终端中名称匹配的运行中会话，或发送提示词时由可选脚本报告的目录 |
 | VS Code、Windsurf、Trae、Antigravity、Zed | 当前工作区。兼容 VS Code 的编辑器可选装 [VSIX 扩展](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Editor.vsix) |
