@@ -178,6 +178,28 @@ test('same-window editor updates follow the selected composer without a title ch
   listener.close()
 })
 
+test('Codex resolves an attached copy of a visible title through its exact parent only',async t=>{
+  const {home,lookup,host,dir,second}=setup(t)
+  const db=new DatabaseSync(path.join(home,'.codex','state_5.sqlite'))
+  t.after(()=>db.close())
+  db.exec('ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT')
+  const append=db.prepare('INSERT INTO threads(id,name,cwd,git_branch,archived,attached_thread_parent_id) VALUES (?,?,?,?,0,?)')
+  append.run('copy-1',host.title,dir,'feature/old','thread-a')
+  append.run('copy-2',host.title,dir,'feature/work','thread-a')
+  append.run('named','Other conversation',second,'feature/sub','thread-a')
+  const main=await lookup.resolve(host)
+  assert.equal(main.scope,digest('codex\0thread-a'))
+  assert.equal(main.branch,'refs/heads/feature/streak')
+  assert.equal((await lookup.resolve({...host,title:'Other conversation'})).scope,digest('codex\0named'))
+  // Even two identically named conversations in the same directory
+  // can point to different branches. Recency is never a tie-breaker.
+  append.run('another',host.title,dir,'main',null)
+  assert.equal((await lookup.resolve(host)).reason,'ambiguous')
+  db.exec("UPDATE threads SET archived=1 WHERE id IN ('thread-a','another')")
+  assert.equal((await lookup.resolve(host)).reason,'ambiguous')
+  assert.equal((await lookup.resolve({...host,title:'Same title'})).reason,'ambiguous')
+})
+
 test('Codex refreshes the same visible chat on a branch-only WAL edit and ignores a busier chat',async t=>{
   const {home,folder,dir,host,lookup,f}=setup(t)
   const file=path.join(home,'.codex','state_5.sqlite')

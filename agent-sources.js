@@ -75,8 +75,16 @@ function codexThread(dir,frame,files){
     const sql='SELECT id,cwd,'+(columns.has('git_branch')?'git_branch':'NULL AS git_branch')+
       ' FROM threads WHERE '+(columns.has('archived')?'archived=0 AND ':'')
     if(columns.has('name')){
+      // An attached side thread can reuse the parent window's exact title.
+      // Collapse only that relationship in the same workspace. A distinct
+      // title, an archived parent or an unrelated duplicate stays separate.
+      const child=columns.has('attached_thread_parent_id')?
+        ' AND NOT EXISTS (SELECT 1 FROM threads AS parent WHERE parent.id=threads.attached_thread_parent_id'+
+        ' AND parent.id<>threads.id AND parent.name=threads.name AND parent.cwd=threads.cwd'+
+        (columns.has('archived')?' AND parent.archived=0':'')+')':''
+      const query=db.prepare(sql+'name=?'+child+' LIMIT 2')
       for(const title of candidates){
-        const result=db.prepare(sql+'name=? LIMIT 2').all(title)
+        const result=query.all(title)
         if(result.length)return result
       }
     }
