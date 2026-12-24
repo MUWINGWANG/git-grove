@@ -496,6 +496,8 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var timer:Timer?
     private var lastWindowCheck:TimeInterval=0, recentClick:TimeInterval = -1
     private var movingHost=false
+    private var trackedWindow:CGWindowID=kCGNullWindowID
+    private var trackedOwner:pid_t=0
     var mode="line", ready=false, hovering=false, visible=false
     var retry=0
     var preview:(top:CGFloat,height:CGFloat)?
@@ -580,7 +582,9 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             accessibilityAllowed=AXIsProcessTrusted()
             checkedAccess=now
         }
-        let number=(item[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? "0"
+        trackedWindow=(item[kCGWindowNumber as String] as? CGWindowID) ?? kCGNullWindowID
+        trackedOwner=owner
+        let number=String(trackedWindow)
         let window=host+"-"+String(owner)+"-"+number
         var title=followEnabled ? String(((item[kCGWindowName as String] as? String) ?? accessibleTitle(owner) ?? "").prefix(1024)) : ""
         if host=="terminal" && title.rangeOfCharacter(from:CharacterSet(charactersIn:"✳✻✽✶✢✴")) == nil && !title.localizedCaseInsensitiveContains("Claude Code") && !title.localizedCaseInsensitiveContains("Codex") {
@@ -593,7 +597,22 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         report(["app":host,"window":number,"pid":Int(owner),"title":title,
                 "permission":titleAllowed || accessibilityAllowed || !title.isEmpty])
     }
+    // A keyboard shortcut can change chats without a mouse event or a
+    // window move. Between geometry scans sample just the known front
+    // window. Reconfirm z-order in track() before sending a changed title.
+    private func titleChanged() -> Bool {
+        guard followEnabled,visible,!check,dragOrigin==nil,trackedWindow != kCGNullWindowID,
+              let app=NSWorkspace.shared.frontmostApplication,app.processIdentifier==trackedOwner,
+              client(app.bundleIdentifier)=="codex" else{return false}
+        guard let list=CGWindowListCopyWindowInfo([.optionIncludingWindow],trackedWindow) as? [[String:Any]],
+              let item=list.first,item[kCGWindowOwnerPID as String] as? Int32==trackedOwner,
+              item[kCGWindowIsOnscreen as String] as? Bool==true else{return true}
+        guard let title=item[kCGWindowName as String] as? String else{return false}
+        return title.prefix(1024) != lastTitle
+    }
     func inactiveHost(){
+        trackedWindow=kCGNullWindowID
+        trackedOwner=0
         guard !lastHost.isEmpty else{return}
         lastHost="";lastTitle=""
         report(["active":false])
@@ -645,7 +664,7 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         web.layer?.cornerCurve = .continuous
         panel.contentView=web
         web.load(URLRequest(url:url))
-        timer=Timer.scheduledTimer(withTimeInterval:0.04,repeats:true){[weak self] _ in guard let self=self else{return}
+        timer=Timer.scheduledTimer(withTimeInterval:0.032,repeats:true){[weak self] _ in guard let self=self else{return}
             if self.panel.holding && NSEvent.pressedMouseButtons & 1 == 0 {
                 // Give a queued mouse-up one turn to finish the drop.
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in
@@ -660,8 +679,8 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             // Even a click shorter than one timer tick can switch chats.
             // Use only the age of the latest mouse-up, never its contents.
             let justClicked=self.visible && CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:.leftMouseUp)<0.24
-            let interval=justClicked ? 0.035 : (now-self.recentClick<0.50 ? 0.075 : 0.18)
-            if moving || self.movingHost || now-self.lastWindowCheck>=interval {
+            let interval=justClicked ? 0.028 : (now-self.recentClick<0.50 ? 0.075 : 0.18)
+            if moving || self.movingHost || now-self.lastWindowCheck>=interval || self.titleChanged() {
                 self.lastWindowCheck=now
                 self.track()
             } else if self.visible && !self.hovering {
@@ -669,7 +688,7 @@ final class Controller:NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             }
             self.movingHost=moving
         }
-        timer?.tolerance=0.005
+        timer?.tolerance=0.003
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(onFocus),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         if check {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5){self.diagnose()}
