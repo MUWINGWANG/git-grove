@@ -96,7 +96,7 @@ async function main() {
     assert.equal(sampleGit('rev-parse','origin/main'),id)
     assert.equal(sampleGit('rev-parse','HEAD'),id)
     assert.equal(sampleGit('status','--porcelain'),'?? uncommitted.txt')
-    console.log('PASS · packaged Mac fetch uses network Git and preserves the working tree')
+    console.error('PASS · packaged Mac fetch uses network Git and preserves the working tree')
   }
   const lines = readline.createInterface({input:process.stdin})
   lines.once('close', quit)
