@@ -65,7 +65,7 @@ const chat=(source,id,cwd,branch='')=>({
 // A chat can run in a linked worktree or another project while Codex
 // retains its original cwd. Request only structured cwd fields for this
 // thread. The caller checks them against saved projects and Git metadata.
-function executionFolders(file,id){
+function executionFolders(file,id,created){
   const rows=readDB(file,db=>{
     const table=db.prepare("SELECT type FROM sqlite_schema WHERE name='thread_items'").get()
     if(table?.type!=='table')return
@@ -76,10 +76,16 @@ function executionFolders(file,id){
       "JOIN pragma_index_info(l.name) AS a ON a.seqno=0 AND a.name='thread_id' "+
       "JOIN pragma_index_info(l.name) AS b ON b.seqno=1 AND b.name='rollout_ordinal' LIMIT 1").get()
     if(!index)return
-    return db.prepare("SELECT CASE WHEN json_valid(item_json) THEN json_extract(item_json,'$.cwd') END AS cwd "+
+    // A fork can inherit the parent's entire index. Its last command may
+    // even finish at fork time. Only directories from commands started in
+    // this chat can override its own checkout. Keep older schemas usable.
+    const timed=Number.isSafeInteger(created)&&created>0&&
+      db.prepare("PRAGMA table_info(thread_items)").all().some(c=>c.name==='created_at_ms')
+    const since=timed?'created_at_ms>=? AND ':''
+    return db.prepare("SELECT CASE WHEN "+since+"json_valid(item_json) THEN json_extract(item_json,'$.cwd') END AS cwd "+
       "FROM thread_items WHERE thread_id=? AND item_type='commandExecution' AND "+
       "rollout_ordinal>(SELECT max(rollout_ordinal)-128 FROM thread_items WHERE thread_id=?) "+
-      "ORDER BY rollout_ordinal DESC LIMIT 12").all(id,id)
+      "ORDER BY rollout_ordinal DESC LIMIT 12").all(...(timed?[created,id,id]:[id,id]))
   })
   // Repeated directories distinguish ongoing work from one incidental
   // check. A missing directory must break a run, not join its neighbors.
@@ -96,6 +102,7 @@ function codexThread(dir,frame,files){
   const rows=readDB(dbFile,db=>{
     const columns=new Set(db.prepare('PRAGMA table_info(threads)').all().map(x=>x.name))
     const sql='SELECT id,cwd,'+(columns.has('git_branch')?'git_branch':'NULL AS git_branch')+
+      (columns.has('created_at_ms')?',created_at_ms':'')+
       ' FROM threads WHERE '+(columns.has('archived')?'archived=0 AND ':'')
     if(columns.has('name')){
       // An attached side thread can reuse the parent window's exact title.
@@ -117,10 +124,10 @@ function codexThread(dir,frame,files){
   })
   if(rows?.length>1)return {reason:'ambiguous'}
   if(rows?.length!==1)return
-  const {id,cwd,git_branch:branch}=rows[0]
+  const {id,cwd,git_branch:branch,created_at_ms:created}=rows[0]
   const history=path.join(dir,'thread_history_1.sqlite')
   files.push(history,history+'-wal')
-  return {...chat('codex',id,cwd,branch),executionFolders:()=>executionFolders(history,id)}
+  return {...chat('codex',id,cwd,branch),executionFolders:()=>executionFolders(history,id,created)}
 }
 function cursorWorkspace(store){
   const result=[]

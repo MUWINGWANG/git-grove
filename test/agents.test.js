@@ -439,3 +439,46 @@ test('a saved worktree of the original project keeps the workspace name after re
     assert.equal(current.branch,'')
   }
 })
+
+test('a Codex fork ignores inherited command directories until work actually starts in this chat',async t=>{
+  const {home,folder,dir,second,lookup,host,f}=setup(t)
+  const state=new DatabaseSync(path.join(home,'.codex','state_5.sqlite'))
+  const born=1797850623000
+  state.exec('ALTER TABLE threads ADD COLUMN created_at_ms INTEGER')
+  state.prepare('UPDATE threads SET created_at_ms=? WHERE id=?').run(born,'thread-a')
+  state.close()
+  const idx=executionIndex(home)
+  const db=new DatabaseSync(idx.file)
+  t.after(()=>{db.close();idx.close()})
+  db.exec('ALTER TABLE thread_items ADD COLUMN created_at_ms INTEGER')
+  const put=db.prepare("INSERT INTO thread_items VALUES ('thread-a',?,'commandExecution',?,?)")
+  const foreign=demo('en')
+  t.after(foreign.clean)
+  const other=fs.realpathSync(foreign.dir)
+  fs.writeFileSync(path.join(folder,'projects.json'),JSON.stringify([dir,other]))
+  let current
+  const tracker=createFollower({folder,project:agentProject,lookup,watch:false,emit:c=>current=c})
+  t.after(()=>tracker.close())
+  async function expect(root,branch){
+    await tracker.focus(host,true)
+    assert.equal(current.project.id,digest(root))
+    const data=await act({op:'history',repo:current.project.id,left:current.branch,focused:true,quick:true})
+    assert.equal(data.left.ref,'refs/heads/'+branch)
+    assert.equal(data.commits[0].id,(root===other?foreign:f).git('rev-parse',branch))
+  }
+  // Indexed entries can be older than the chat containing them, including
+  // the last recorded command and a full run in another saved project.
+  put.run(1,JSON.stringify({cwd:second}),born-2245308)
+  await expect(dir,'feature/streak')
+  put.run(2,JSON.stringify({cwd:other}),born-100)
+  put.run(3,JSON.stringify({cwd:other}),born-1)
+  await expect(dir,'feature/streak')
+  put.run(4,JSON.stringify({cwd:other}),born)
+  await expect(dir,'feature/streak')
+  put.run(5,JSON.stringify({cwd:other}),born+1)
+  await expect(other,'feature/streak')
+  put.run(6,JSON.stringify({cwd:second}),born+2)
+  await expect(second,'main')
+  put.run(7,JSON.stringify({cwd:dir}),born+3)
+  await expect(dir,'feature/streak')
+})
