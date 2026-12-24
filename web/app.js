@@ -352,7 +352,7 @@ async function refresh(force=false,append=false,verify=false){
    }catch{} // A missing or unborn branch is handled by the complete read.
  },380):null
  try{
-   let d=await api('history',{left:ui.left,base:ui.base,all:ui.mode==='all',focused:ui.focused,quick:!force&&!verify&&!ui.liveError,
+   let d=await api('history',{left:ui.left,base:ui.base,all:ui.mode==='all',focused:ui.focused,trackMain:ui.focused,quick:!force&&!verify&&!ui.liveError,
      incremental:!force&&!append,known:!force?previous?.version:'',offset:append?previous.commits.length:0,version:previous?.version},controller.signal)
    if(request!==ui.request)return
    if(d.reload)return refresh(true)
