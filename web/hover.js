@@ -12,14 +12,21 @@ function railTag(r){
  const symbol=kind==='head'?'current':remote(ref)?'cloud':ref.startsWith('refs/tags/')?'tag':'branch'
  return '<span class="rail-tag '+kind+'" data-ref="'+esc(ref)+'">'+icon(symbol)+'<span dir="auto">'+railRefText(ref)+'</span></span>'
 }
+// Prefer a real remote label when local and remote tips coincide. This
+// also keeps an offscreen jump and its on-row badge visually consistent.
+function railMarkerRef(refs,except){
+ return refs.find(r=>remote(r.ref)&&r.ref!==except)||refs.find(r=>r.ref!==except)
+}
 // The list has room for a branch and a second pointer, never a second
 // node. Full local and remote names are also present in the preview.
 function railBadges(tip,marker){
- const primary=marker?.refs.find(r=>r.ref!==tip?.ref)
+ const primary=marker&&railMarkerRef(marker.refs,tip?.ref)
  if(!tip)return primary?railTag(primary):''
  if(!primary)return railTag(tip)
  const shared=remote(primary.ref)&&name(primary.ref)==='origin/'+name(tip.ref)
- return '<span class="rail-pair'+(shared?' same-name':'')+'">'+railTag(tip)+railTag(primary)+'</span>'
+ if(shared&&tip.ref!==ui.data.left.ref&&tip.ref!==ui.data.head.ref)return railTag(primary)
+ const compact=shared&&!['main','master'].includes(name(tip.ref))
+ return '<span class="rail-pair'+(compact?' same-name':'')+'">'+railTag(tip)+railTag(primary)+'</span>'
 }
 
 function installPreview(native){

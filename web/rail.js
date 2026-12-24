@@ -124,7 +124,7 @@
    let html=''
    for(const {id,refs,position} of ui.mainTips.values()){
      if(position>=first&&position<end)continue
-     const r=refs.find(t=>t.ref!==ui.data.left.ref)
+     const r=railMarkerRef(refs,ui.data.left.ref)
      if(!r)continue
      const label=refs.map(t=>name(t.ref)).join(' · ')+' · '+short(id)
      const action=position<0?labelFor('查看提交 ','Show commit '):labelFor('定位提交 ','Go to commit ')

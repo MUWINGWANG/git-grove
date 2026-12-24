@@ -75,6 +75,37 @@ async function run(){
     await page.waitForFunction(id=>ui.detail?.id===id,localMain)
     assert.equal(await page.evaluate(()=>ui.data.left.ref),a.branch)
     await page.click('#back')
+    // When both main refs name the same commit, keep the cloud on the
+    // one real tip. This includes a focused chat with a divergent history.
+    const upstream='refs/remotes/origin/main'
+    const cloud=async locator=>{
+      assert.equal(await locator.getAttribute('data-ref'),upstream)
+      assert.equal(await locator.innerText(),'origin/main')
+      assert.ok(await locator.evaluate(el=>{
+        const text=el.querySelector(':scope > span')
+        return text.clientWidth>=text.scrollWidth&&el.querySelector('.icon')?.getBoundingClientRect().width>0
+      }),'the cloud name and icon fit beside the branch')
+    }
+    await page.setViewportSize({width:195,height:600})
+    f.git('update-ref',upstream,localMain)
+    await page.waitForFunction(()=>document.querySelectorAll('#mainRefs button').length===1)
+    assert.deepEqual(await jumps(),[localMain])
+    await cloud(page.locator('#mainRefs button'))
+    assert.equal(await page.locator('#rows [data-node="'+localMain+'"]').count(),0)
+    await send(b)
+    await ready('main')
+    const current=page.locator('#git-row-0')
+    assert.equal(await current.locator('[data-node]').count(),1)
+    assert.equal(await current.locator('.rail-tag.head').innerText(),'main')
+    for(const width of [195,160,209]){
+      await page.setViewportSize({width,height:600})
+      await cloud(current.locator('.rail-tag.base'))
+      assert.ok(await current.locator('.rail-tag.head>span').evaluate(el=>el.clientWidth>=el.scrollWidth))
+    }
+    await send(a)
+    await ready('feature/streak')
+    f.git('update-ref',upstream,remoteMain)
+    await page.waitForFunction(()=>document.querySelectorAll('#mainRefs button').length===2)
     // Move main along the displayed graph, then onto the current commit.
     const ref='refs/heads/main',tip=f.git('rev-parse','HEAD'),parent=f.git('rev-parse','HEAD~1')
     const marked=id=>page.waitForFunction(value=>Array.from(document.querySelectorAll('#rows .row')).some(r=>
@@ -97,6 +128,11 @@ async function run(){
     f.git('update-ref','refs/remotes/origin/main',parent)
     await page.waitForFunction(()=>document.querySelectorAll('#mainRefs button').length===0)
     assert.equal(await page.locator('#git-row-1 .rail-tag.base').innerText(),'origin/main')
+    f.git('update-ref',ref,parent)
+    await page.waitForFunction(()=>ui.mainTips.get(ui.data.commits[1].id)?.refs.length===2)
+    await cloud(page.locator('#git-row-1 .rail-tag.base'))
+    assert.equal(await page.locator('#git-row-1 [data-node]').count(),1)
+    assert.equal(await page.locator('#git-row-1 .rail-tag').count(),1)
     // A reachable tip below the first screen scrolls to its real row.
     const older=f.git('rev-parse','HEAD~5')
     await page.setViewportSize({width:591,height:194})
