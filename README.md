@@ -107,7 +107,7 @@ The installer is written to `desktop/dist/`. GitHub Actions installs it on a fre
 
 ### Mac
 
-Use an Apple silicon Mac with Apple’s command line tools, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
+Use an Apple silicon Mac with Apple’s command line tools, Python 3 with pip, Git and the official Node.js 22 arm64 distribution (22.12 or later, with its bundled license). Run these commands from a clone of this repository.
 
 ```sh
 npm test
