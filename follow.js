@@ -127,15 +127,15 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
     const binding=(kind==='chat'?links:windows).get(scope)
     const base={enabled:true,source,kind,scope,bound:!!binding}
     let target
-    if(binding||item.cwd)try{target=await project(binding||{cwd:item.cwd})}catch{}
+    if(binding||item.cwd)try{target=await project(binding||{cwd:item.cwd,executionFolders:item.executionFolders})}catch{}
     if(turn!==sequence||closed)return
     clearTimeout(loading)
     selection=base
     if(target){
-      // A linked worktree's HEAD takes precedence over the branch that was
-      // recorded when a conversation was created. A manual link is explicit.
+      // A recorded branch belongs to the original checkout only. Let Git
+      // supply the current HEAD in a linked worktree or another project.
       const branch=binding?binding.branch:target.linked?'':normalizeBranch(item.branch)
-      send({...base,project:target.project,branch},force)
+      send({...base,project:target.project,workspace:target.workspace,branch},force)
     }else{
       send({...base,reason:binding?'missing':item.reason||'missing'},force)
     }

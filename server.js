@@ -110,7 +110,49 @@ async function agentRoots(){
   if(!active.size||!scannedAt||Date.now()-scannedAt>60000)await projects()
   return [...active.values()].map(item=>item.dir)
 }
-async function agentProject({repo,cwd}){
+function containsDir(root,cwd){
+  if(!cwd)return false
+  const rel=path.relative(root,cwd)
+  return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
+}
+// Paths outside the saved projects can be used only if Git confirms
+// membership of the original repository in both directions.
+const families=new Map()
+async function registeredWorktree(dir,common,used){
+  if(!used.length||used[0]===dir)return
+  const registry=path.join(common,'worktrees')
+  const stat=await fsp.lstat(registry).catch(()=>null)
+  if(!stat?.isDirectory())return
+  const version=[stat.dev,stat.ino,stat.mtimeMs,stat.ctimeMs].join(':')
+  let entry=families.get(dir)
+  if(entry?.version!==version||Date.now()-entry.time>30000){
+    // Share a cold lookup across rapid switches in the same project.
+    const list=git(dir,['worktree','list','--porcelain','-z'],{timeout:1800,maxBuffer:1024*1024})
+      .then(raw=>raw.split('\0').filter(row=>row.startsWith('worktree ')).map(row=>row.slice(9))
+        .filter(require('./agent-sources').local).map(root=>path.resolve(root)).sort((a,b)=>b.length-a.length))
+    if(families.size>=24)families.delete(families.keys().next().value)
+    entry={version,time:Date.now(),list}
+    families.set(dir,entry)
+    list.catch(()=>{if(families.get(dir)===entry)families.delete(dir)})
+  }
+  const roots=await entry.list
+  for(const cwd of new Set(used)){
+    const match=roots.find(root=>containsDir(root,cwd))
+    if(!match)continue
+    if(match===dir)return
+    // A directory may have moved, been replaced or ceased to be a worktree
+    // since the list was cached. Check both sides of the registration.
+    const real=await resolvePath(match)
+    if(real!==match)return
+    const peer=await metadata(real)
+    if(peer.common!==common||path.dirname(peer.worktree)!==registry)return
+    const back=await fsp.readFile(path.join(peer.worktree,'gitdir'),'utf8')
+    const reverse=await fsp.realpath(path.resolve(peer.worktree,back.trimEnd()))
+    if(reverse===path.join(real,'.git'))return real
+    return
+  }
+}
+async function agentProject({repo,cwd,executionFolders}){
   let dir
   if(repo){
     if(!active.has(repo))await projects()
@@ -136,6 +178,15 @@ async function agentProject({repo,cwd}){
   }
   const id=remember(dir,root)
   active.get(id).agent=true
+  if(!repo&&!linked&&root===dir&&typeof executionFolders==='function'){
+    const used=executionFolders()
+    const peer=await registeredWorktree(dir,common,used).catch(()=>null)
+    if(peer){
+      const selected=remember(peer,dir)
+      active.get(selected).agent=true
+      return {project:projectInfo(selected),linked:true,workspace:projectInfo(id).name}
+    }
+  }
   return {project:projectInfo(id),linked}
 }
 let choosing=false

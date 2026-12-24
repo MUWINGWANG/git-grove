@@ -63,6 +63,15 @@ async function run(){
     await ready('feature/streak')
     assert.equal(await page.evaluate(()=>ui.data.base.id),'')
     const previous=await first()
+    // A tool can be working in a linked checkout under a different folder
+    // name. Show the original chat workspace without renaming the checkout.
+    await send({...a,workspace:'Parent project'})
+    await ready('feature/streak')
+    assert.equal(await page.locator('#repoName').textContent(),'Parent project')
+    assert.ok((await page.locator('#sprig').getAttribute('title')).includes('Parent project'))
+    await send(a)
+    await ready('feature/streak')
+    assert.equal(await page.locator('#repoName').textContent(),project.name)
     await send(b)
     await ready('main')
     assert.notEqual(await first(),previous)

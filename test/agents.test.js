@@ -178,6 +178,93 @@ test('same-window editor updates follow the selected composer without a title ch
   listener.close()
 })
 
+// Real Codex sessions can stay rooted in the project while their work
+// happens in a separate, Git-registered checkout of the same repository.
+function executionIndex(home){
+  const file=path.join(home,'.codex','thread_history_1.sqlite')
+  const db=new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE thread_items(thread_id TEXT, rollout_ordinal INTEGER, item_type TEXT, item_json TEXT); CREATE INDEX item_page ON thread_items(thread_id,rollout_ordinal)')
+  const insert=db.prepare('INSERT INTO thread_items VALUES(?,?,?,?)')
+  let ordinal=0
+  return {file,close:()=>db.close(),put(id,cwd,type='commandExecution'){
+    insert.run(id,++ordinal,type,JSON.stringify({cwd,command:'not a path',aggregatedOutput:'never exposed'}))
+  }}
+}
+test('Codex follows the selected thread’s worktree through an incidental visit to another project',async t=>{
+  const {home,dir,second,f,lookup,folder,host}=setup(t)
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  f.git('branch','feature/search','HEAD~1')
+  const foreign=demo('en')
+  t.after(foreign.clean)
+  const others=fs.realpathSync(foreign.dir)
+  fs.writeFileSync(path.join(folder,'projects.json'),JSON.stringify([dir,others]))
+  idx.put('thread-a',dir)
+  idx.put('thread-a',path.join(second,'src'))
+  idx.put('thread-a',others)
+  idx.put('thread-a',dir,'userMessage')
+  idx.put('thread-c',dir)
+  const seen=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,emit:c=>seen.push(c),watch:false})
+  t.after(()=>tracker.close())
+  const branch=async title=>{
+    await tracker.focus({...host,title},true)
+    const value=seen.at(-1)
+    const history=await act({op:'history',repo:value.project.id,left:value.branch,focused:true})
+    assert.equal(value.kind,'chat')
+    assert(!JSON.stringify(value).includes('never exposed'))
+    return [value.project.id,history.left.ref,history.commits[0].id]
+  }
+  const primary=[digest(dir),'refs/heads/feature/streak',f.git('rev-parse','feature/streak')]
+  const linked=[digest(second),'refs/heads/main',f.git('rev-parse','main')]
+  assert.deepEqual(await branch(host.title),linked)
+  assert.equal(seen.at(-1).workspace,path.basename(dir))
+  assert.equal(seen.at(-1).project.name,path.basename(second))
+  assert.deepEqual(await branch('Search UI'),[digest(dir),'refs/heads/feature/search',f.git('rev-parse','feature/search')])
+  assert.deepEqual(await branch(host.title),linked)
+  await tracker.command({follow:'bind',scope:seen.at(-1).scope,repo:digest(dir),branch:primary[1]})
+  assert.deepEqual(await branch(host.title),primary)
+  await tracker.command({follow:'unbind',scope:seen.at(-1).scope})
+  assert.deepEqual(await branch(host.title),linked)
+  idx.put('thread-a',path.join(dir,'src'))
+  assert.deepEqual(await branch(host.title),primary)
+  idx.put('thread-b',dir)
+  assert.deepEqual(await branch('Guide update'),linked,'explicit linked thread paths stay authoritative')
+  assert.equal(f.git('branch','--show-current'),'feature/streak')
+})
+test('Codex worktree changes on the same open chat update without a window title change',async t=>{
+  const {home,folder,dir,second,host,lookup}=setup(t)
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  const seen=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,emit:c=>seen.push(c)})
+  t.after(()=>tracker.close())
+  await tracker.focus(host)
+  assert.equal(seen.at(-1).project.id,digest(dir))
+  for(const cwd of [second,dir,second]){
+    idx.put('thread-a',cwd)
+    for(let n=0;n<70&&seen.at(-1).project?.id!==digest(cwd);n++)await new Promise(r=>setTimeout(r,20))
+    assert.equal(seen.at(-1).project?.id,digest(cwd))
+  }
+})
+test('A stale worktree, a lookalike path or an unrelated project cannot redirect a chat',async t=>{
+  const {home,folder,dir,second,f,host,lookup}=setup(t)
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  const seen=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,emit:c=>seen.push(c),watch:false})
+  t.after(()=>tracker.close())
+  idx.put('thread-a',second+'-backup')
+  await tracker.focus(host)
+  assert.equal(seen.at(-1).project.id,digest(dir))
+  idx.put('thread-a',second)
+  await tracker.focus(host,true)
+  assert.equal(seen.at(-1).project.id,digest(second))
+  f.git('worktree','remove',second)
+  await tracker.focus(host,true)
+  assert.equal(seen.at(-1).project.id,digest(dir))
+})
+
 test('Codex resolves an attached copy of a visible title through its exact parent only',async t=>{
   const {home,lookup,host,dir,second}=setup(t)
   const db=new DatabaseSync(path.join(home,'.codex','state_5.sqlite'))
@@ -225,4 +312,21 @@ test('Codex refreshes the same visible chat on a branch-only WAL edit and ignore
   }
   assert.equal(seen.length,4)
   assert.equal(f.git('branch','--show-current'),'feature/streak')
+})
+
+test('a saved worktree of the original project keeps the workspace name after repeated commands',async t=>{
+  const {home,folder,dir,second,lookup,host}=setup(t)
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  fs.writeFileSync(path.join(folder,'projects.json'),JSON.stringify([dir,second]))
+  let current
+  const tracker=createFollower({folder,project:agentProject,lookup,watch:false,emit:c=>current=c})
+  t.after(()=>tracker.close())
+  for(let i=0;i<3;i++){
+    idx.put('thread-a',second)
+    await tracker.focus(host,true)
+    assert.equal(current.project.id,digest(second))
+    assert.equal(current.workspace,path.basename(dir))
+    assert.equal(current.branch,'')
+  }
 })

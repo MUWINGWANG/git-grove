@@ -62,6 +62,29 @@ function labeledThread(dir,label){
 const chat=(source,id,cwd,branch='')=>({
   source,scope:digest(source+'\0'+id),kind:'chat',cwd,branch:normalizeBranch(branch)
 })
+// A chat can run in a linked worktree or another project while Codex
+// retains its original cwd. Request only structured cwd fields for this
+// thread. The caller checks them against saved projects and Git metadata.
+function executionFolders(file,id){
+  const rows=readDB(file,db=>{
+    const table=db.prepare("SELECT type FROM sqlite_schema WHERE name='thread_items'").get()
+    if(table?.type!=='table')return
+    // Bound the query to a recent, indexed portion of one conversation,
+    // even for a chat without commands. Unknown schema falls back to the
+    // directory and branch recorded on the thread.
+    const index=db.prepare("SELECT 1 FROM pragma_index_list('thread_items') AS l "+
+      "JOIN pragma_index_info(l.name) AS a ON a.seqno=0 AND a.name='thread_id' "+
+      "JOIN pragma_index_info(l.name) AS b ON b.seqno=1 AND b.name='rollout_ordinal' LIMIT 1").get()
+    if(!index)return
+    return db.prepare("SELECT CASE WHEN json_valid(item_json) THEN json_extract(item_json,'$.cwd') END AS cwd "+
+      "FROM thread_items WHERE thread_id=? AND item_type='commandExecution' AND "+
+      "rollout_ordinal>(SELECT max(rollout_ordinal)-128 FROM thread_items WHERE thread_id=?) "+
+      "ORDER BY rollout_ordinal DESC LIMIT 12").all(id,id)
+  })
+  // Repeated directories distinguish ongoing work from one incidental
+  // check. A missing directory must break a run, not join its neighbors.
+  return (rows||[]).map(row=>local(row.cwd)?path.resolve(row.cwd):'')
+}
 function codexThread(dir,frame,files){
   const label=frame.title.trim()
   const candidates=[...new Set([label,label.replace(/^Codex\s+[-—–]\s+|\s+[-—–]\s+Codex$/gi,'').trim()])]
@@ -95,7 +118,9 @@ function codexThread(dir,frame,files){
   if(rows?.length>1)return {reason:'ambiguous'}
   if(rows?.length!==1)return
   const {id,cwd,git_branch:branch}=rows[0]
-  return chat('codex',id,cwd,branch)
+  const history=path.join(dir,'thread_history_1.sqlite')
+  files.push(history,history+'-wal')
+  return {...chat('codex',id,cwd,branch),executionFolders:()=>executionFolders(history,id)}
 }
 function cursorWorkspace(store){
   const result=[]

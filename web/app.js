@@ -414,15 +414,18 @@ function resetProject(){
  const counts=document.querySelector('.rail-counts')
  if(counts)counts.hidden=true
 }
-function chooseProject(id,{focused=false,branch=''}={}){
+function chooseProject(id,{focused=false,branch='',workspace=''}={}){
  const p=ui.projects.find(x=>x.id===id)
  if(!p)return
  resetProject()
  ui.contextPending=false
  ui.repo=id;ui.followed=focused;ui.left=branch
  ui.focused=focused||$('manualContext')?.hidden===false
- $('repoName').textContent=p.name;$('repo').title=p.path+labelFor(' · 切换项目 (',' · Switch project (')+key+' K)'
- document.title=p.name+' · Git Grove'
+ const label=workspace||p.name
+ $('repoName').textContent=label
+ if($('sprig'))$('sprig').title=label
+ $('repo').title=p.path+labelFor(' · 切换项目 (',' · Switch project (')+key+' K)'
+ document.title=label+' · Git Grove'
  if(!focused)save('repo',id)
  $('rows').innerHTML=blank(labelFor('正在读取提交历史…','Loading commit history…'),'refresh')
  $('loaded').textContent=labelFor('正在读取…','Loading…')

@@ -73,7 +73,7 @@ function installFollow(native,cancelSwitch){
    if(!value||typeof value.enabled!=='boolean')return
    current=value
    update()
-   const key=JSON.stringify([value.enabled,value.scope,value.project?.id,value.branch,value.reason,value.bound])
+   const key=JSON.stringify([value.enabled,value.scope,value.project?.id,value.workspace,value.branch,value.reason,value.bound])
    if(key===signature)return
    signature=key
    if(!value.enabled){
@@ -108,12 +108,13 @@ function installFollow(native,cancelSwitch){
    }
    if(!ui.projects.some(p=>p.id===project.id))ui.projects.push({...project,group:''})
    const branch=value.branch||''
-   if(ui.repo===project.id&&ui.focused&&ui.left===branch&&ui.data&&!ui.liveError){
+   const workspace=value.workspace||project.name
+   if(ui.repo===project.id&&ui.focused&&ui.left===branch&&ui.data&&!ui.liveError&&$('repoName').textContent===workspace){
      // Two conversations can intentionally share one checkout.
      refresh()
      return
    }
-   chooseProject(project.id,{focused:true,branch})
+   chooseProject(project.id,{focused:true,branch,workspace})
    update()
  }
 }
