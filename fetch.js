@@ -64,7 +64,7 @@ function createFetcher({folder,interval=120000,fetchGit=fetchMain}){
    try{
     await entry(e.dir)
     if(!e.enabled||!e.views||closed||controller.signal.aborted)return
-    e.state='fetching'
+    e.state='fetching';e.lastAttempt=Date.now()
     await fetchGit(e.dir,e.remote,controller.signal)
     if(!controller.signal.aborted){e.lastFetched=Date.now();e.failures=0;e.state='idle'}
    }catch{
@@ -93,7 +93,8 @@ function createFetcher({folder,interval=120000,fetchGit=fetchMain}){
    const e=await entry(dir)
    if(res.destroyed||closed)return
    e.views++;res.once('close',()=>{e.views--;if(!e.views)stop(e)})
-   schedule(e,0)
+   const delay=e.lastAttempt?Math.max(0,e.lastAttempt+Math.min(interval*2**e.failures,900000)-Date.now()):0
+   schedule(e,delay)
   },
   close(){closed=true;for(const e of entries.values())stop(e)}
  }

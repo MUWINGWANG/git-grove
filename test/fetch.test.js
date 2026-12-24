@@ -76,3 +76,14 @@ test('failed fetches retry, keep errors private, and stop when the last view clo
  await delay(100);assert.equal(calls,stopped)
  assert.ok(!fs.readFileSync(path.join(f.root,'fetch-settings.json'),'utf8').includes('remote.git'))
 })
+
+test('switching away and back respects the fetch interval',async t=>{
+ const f=demo('en');t.after(f.clean);remote(f)
+ let calls=0
+ const manager=createFetcher({folder:f.root,interval:800,fetchGit:async()=>{calls++}});t.after(()=>manager.close())
+ const a=new EventEmitter();await manager.subscribe(f.dir,a);await manager.set(f.dir,true)
+ await until(()=>calls===1);a.emit('close')
+ const b=new EventEmitter();await manager.subscribe(f.dir,b)
+ await delay(100);assert.equal(calls,1,'refocusing must not cause a new fetch burst')
+ await until(()=>calls===2);b.emit('close')
+})
