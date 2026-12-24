@@ -97,6 +97,7 @@ function installPreview(native){
    }
    if(ready()){
      card.hidden=true;card.replaceChildren()
+     if(!changingRow)window.railMarkerCover?.()
      if(!inspecting()&&!changingRow){
        delete root.dataset.previewSide
        native?.postMessage({preview:false})
@@ -156,16 +157,22 @@ function installPreview(native){
    const y=Math.max(pane.top,Math.min(pane.bottom,row.top+row.height/2))
    const {width,overlay}=frame()
    card.style.width=width+'px'
-   // Leave the hovered row entirely exposed even with no room at either side.
+   // An inset preview shares the timeline. Leave the hovered row,
+   // project toolbar and branch controls outside it, even on a short rail.
+   const ceiling=overlay?pane.top:0,floor=overlay?pane.bottom:innerHeight
    if(overlay){
-     const above=row.top-7,below=innerHeight-row.bottom-7
+     const above=row.top-ceiling-7,below=floor-row.bottom-7
      card.style.setProperty('--card-cap',Math.max(24,Math.floor(Math.max(above,below))-2)+'px')
    }
    const h=card.offsetHeight
    let top=y-h/2
-   if(overlay)top=row.bottom+h+7<=innerHeight?row.bottom+3:row.top-h-3
-   top=Math.round(Math.max(4,Math.min(innerHeight-h-4,top)))
+   if(overlay)top=row.bottom+h+7<=floor?row.bottom+3:row.top-h-3
+   top=Math.round(Math.max(ceiling+4,Math.min(floor-h-4,top)))
    card.style.top=top+'px'
+   if(overlay){
+     const start=timeline.scrollTop+top-pane.top
+     window.railMarkerCover?.(Math.floor(start/height),Math.ceil((start+h)/height))
+   }else window.railMarkerCover?.()
    card.style.setProperty('--tip',Math.max(14,Math.min(h-14,y-top-1))+'px')
    if(native&&!inspecting()&&placement!==top+':'+h){
      placement=top+':'+h

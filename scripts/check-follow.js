@@ -133,6 +133,27 @@ async function run(){
     await cloud(page.locator('#git-row-1 .rail-tag.base'))
     assert.equal(await page.locator('#git-row-1 [data-node]').count(),1)
     assert.equal(await page.locator('#git-row-1 .rail-tag').count(),1)
+    // A tall inset preview must leave its anchor and the footer accessible.
+    // If it hides the main row, expose that same tip until the row is visible.
+    await page.setViewportSize({width:195,height:300})
+    await current.hover()
+    await page.waitForSelector('#commitPreview button')
+    assert.ok(await page.evaluate(()=>{
+      const card=$('commitPreview').getBoundingClientRect()
+      return card.top>=$('git-row-0').getBoundingClientRect().bottom&&
+        card.bottom<=document.querySelector('.status').getBoundingClientRect().top
+    }),'the preview stays between the row and branch bar')
+    assert.deepEqual(await jumps(),[parent])
+    const covered=page.locator('#mainRefs button')
+    await cloud(covered)
+    await covered.hover()
+    await page.waitForSelector('#commitPreview',{state:'hidden'})
+    await covered.click()
+    await page.waitForFunction(id=>ui.detail?.id===id,parent)
+    assert.equal(await page.evaluate(()=>ui.data.left.ref),a.branch)
+    await page.click('#back')
+    await page.mouse.move(10,10)
+    await page.waitForFunction(()=>document.querySelectorAll('#mainRefs button').length===0)
     // A reachable tip below the first screen scrolls to its real row.
     const older=f.git('rev-parse','HEAD~5')
     await page.setViewportSize({width:591,height:194})

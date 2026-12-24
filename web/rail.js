@@ -117,13 +117,26 @@
  const markers=document.createElement('div')
  markers.id='mainRefs'
  $('more').before(markers)
- let lastMarkers=''
- window.railMarkers=(first=0,end=0)=>{
+ let lastMarkers='',first=0,end=0,coveredFrom=0,coveredTo=0
+ window.railMarkers=(start=0,stop=0)=>{
+   first=start;end=stop
+   paintMarkers()
+ }
+ window.railMarkerCover=(start=0,stop=0)=>{
+   if(start===coveredFrom&&stop===coveredTo)return
+   coveredFrom=start;coveredTo=stop
+   paintMarkers()
+ }
+ function paintMarkers(){
    // Offscreen and divergent tips stay reachable without inserting a
    // fake graph row, changing branches or walking unrelated history.
+   // Keep a jump stable under the pointer when moving from the preview
+   // to the footer. Dismissing the preview must not eat the click.
+   const held=markers.querySelector('button:is(:hover,:focus)')?.dataset.tip
    let html=''
    for(const {id,refs,position} of ui.mainTips.values()){
-     if(position>=first&&position<end)continue
+     const inside=position>=first&&position<end
+     if(inside&&id!==held&&(position<coveredFrom||position>=coveredTo))continue
      const r=railMarkerRef(refs,ui.data.left.ref)
      if(!r)continue
      const label=refs.map(t=>name(t.ref)).join(' · ')+' · '+short(id)
@@ -131,11 +144,13 @@
      const title=esc(action+label)
      html+='<button data-tip="'+id+'" data-ref="'+esc(r.ref)+'" title="'+title+'" aria-label="'+title+'">'+
        icon(remote(r.ref)?'cloud':'branch')+'<span>'+railRefText(r.ref)+'</span>'+
-       (position<0?'':icon(position<first?'up':'down'))+'</button>'
+       (position<0||inside?'':icon(position<first?'up':'down'))+'</button>'
    }
    if(html===lastMarkers)return
    markers.innerHTML=lastMarkers=html
  }
+ markers.addEventListener('pointerleave',paintMarkers)
+ markers.addEventListener('focusout',()=>queueMicrotask(paintMarkers))
  markers.onclick=e=>{
    const id=e.target.closest('button')?.dataset.tip
    if(id&&ui.mainTips.has(id))select(id)
