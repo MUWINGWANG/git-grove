@@ -331,6 +331,98 @@ test('returning to the same chat reasserts its selection without resending on ev
   assert.equal(events.length,2)
 })
 
+test('a chat opened in one repo follows sustained work in a second saved repo and its own HEAD',async t=>{
+  const {home,dir,second,folder,lookup,host,f}=setup(t)
+  const idx=executionIndex(home)
+  const work=demo('en')
+  t.after(work.clean)
+  t.after(idx.close)
+  const repo=fs.realpathSync(work.dir)
+  work.git('switch','-q','-c','preview/project')
+  work.save('resources/message.txt','Visible in the selected repository.\n')
+  const commit=work.commit('Correct project')
+  fs.writeFileSync(path.join(folder,'projects.json'),JSON.stringify([dir,repo]))
+  const contexts=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,watch:false,emit:c=>contexts.push(c)})
+  t.after(()=>tracker.close())
+  const select=async(title=host.title)=>{
+    await tracker.focus({...host,title},true)
+    const c=contexts.at(-1)
+    const graph=await act({op:'history',repo:c.project.id,left:c.branch,focused:true,quick:true})
+    return [c.project.id,c.workspace||c.project.name,graph.left.ref,graph.commits[0]?.id]
+  }
+  const origin=[digest(dir),path.basename(dir),'refs/heads/feature/streak',f.git('rev-parse','HEAD')]
+  const target=[digest(repo),path.basename(repo),'refs/heads/preview/project',commit]
+  idx.put('thread-a',dir)
+  idx.put('thread-a',repo)
+  idx.put('thread-c',repo)
+  assert.deepEqual(await select(),origin,'one incidental visit is not a workspace change')
+  idx.put('thread-a',repo)
+  assert.deepEqual(await select(),target)
+  assert.equal(contexts.at(-1).branch,'','the previous project’s branch cannot leak into the new project')
+  assert.equal(contexts.at(-1).bound,false)
+  assert.equal((await select('Guide update'))[0],digest(second))
+  assert.deepEqual(await select(),target)
+  idx.put('thread-a',path.join(repo,'resources'))
+  assert.deepEqual(await select(),target)
+  await tracker.command({follow:'bind',scope:contexts.at(-1).scope,repo:digest(dir),branch:origin[2]})
+  assert.deepEqual(await select(),origin)
+  await tracker.command({follow:'unbind',scope:contexts.at(-1).scope})
+  assert.deepEqual(await select(),target)
+  work.git('switch','-q','main')
+  assert.deepEqual(await select(),[digest(repo),path.basename(repo),'refs/heads/main',work.git('rev-parse','main')])
+  idx.put('thread-a',dir)
+  idx.put('thread-a',dir)
+  assert.deepEqual(await select(),origin)
+  assert.equal(f.git('branch','--show-current'),'feature/streak')
+})
+test('work in an unsaved repository or a path lookalike cannot take over a conversation',async t=>{
+  const {home,dir,folder,lookup,host}=setup(t)
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  const other=demo('en')
+  t.after(other.clean)
+  const repo=fs.realpathSync(other.dir)
+  const contexts=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,watch:false,emit:c=>contexts.push(c)})
+  t.after(()=>tracker.close())
+  for(const root of [repo,repo+'-other']){
+    idx.put('thread-a',root)
+    idx.put('thread-a',root)
+    await tracker.focus(host,true)
+    assert.equal(contexts.at(-1).project.id,digest(dir))
+    fs.writeFileSync(path.join(folder,'projects.json'),JSON.stringify([dir,repo]))
+  }
+})
+
+test('the visible conversation can change repositories without a title change or a linked worktree',async t=>{
+  const {home,folder,f,second,dir,lookup,host}=setup(t)
+  f.git('worktree','remove',second)
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  const work=demo('en')
+  t.after(work.clean)
+  const repo=fs.realpathSync(work.dir)
+  fs.writeFileSync(path.join(folder,'projects.json'),JSON.stringify([dir,repo]))
+  const events=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,emit:c=>events.push(c)})
+  t.after(()=>tracker.close())
+  const waitFor=async target=>{
+    for(let i=0;i<65&&events.at(-1)?.project?.id!==digest(target);i++)await new Promise(r=>setTimeout(r,20))
+    assert.equal(events.at(-1).project.id,digest(target))
+    assert.equal(events.at(-1).scope,digest('codex\0thread-a'))
+  }
+  await tracker.focus(host)
+  await waitFor(dir)
+  idx.put('thread-a',repo)
+  idx.put('thread-a',repo)
+  await waitFor(repo)
+  idx.put('thread-a',dir)
+  idx.put('thread-a',dir)
+  await waitFor(dir)
+  assert.equal(events.length,3)
+})
+
 test('a saved worktree of the original project keeps the workspace name after repeated commands',async t=>{
   const {home,folder,dir,second,lookup,host}=setup(t)
   const idx=executionIndex(home)

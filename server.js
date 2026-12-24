@@ -115,6 +115,33 @@ function containsDir(root,cwd){
   const rel=path.relative(root,cwd)
   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
 }
+// Work in a different repository needs two consecutive observations in
+// the same explicitly saved project. Discovery roots alone do not opt in.
+// Never use an arbitrary command directory as a new project or a Git cwd.
+async function savedProjectForWork(dir,used){
+  if(!used[0]||!used[1]||containsDir(dir,used[0])||containsDir(dir,used[1]))return
+  const {local}=require('./agent-sources')
+  const saved=extras().filter(local).sort((a,b)=>b.length-a.length)
+  const root=saved.find(p=>containsDir(p,used[0]))
+  if(!root||root!==saved.find(p=>containsDir(p,used[1]))||containsDir(root,dir))return
+  if(await resolvePath(root)!==root)return
+  // A symlink or nested checkout is not evidence about the parent repo.
+  for(const cwd of new Set(used.slice(0,2))){
+    if(cwd===root)continue
+    const rel=path.relative(root,cwd).split(path.sep)
+    if(rel.length>24)return
+    let current=root
+    for(const part of rel){
+      if(part==='.git')return
+      current=path.join(current,part)
+      // A checkout can remove a directory used by the previous command.
+      const stat=await fsp.lstat(current).catch(e=>{if(e.code!=='ENOENT')throw e})
+      if(!stat)break
+      if(!stat.isDirectory()||fs.existsSync(path.join(current,'.git')))return
+    }
+  }
+  return root
+}
 // Paths outside the saved projects can be used only if Git confirms
 // membership of the original repository in both directions.
 const families=new Map()
@@ -180,6 +207,11 @@ async function agentProject({repo,cwd,executionFolders}){
   active.get(id).agent=true
   if(!repo&&!linked&&root===dir&&typeof executionFolders==='function'){
     const used=executionFolders()
+    const other=await savedProjectForWork(dir,used).catch(()=>null)
+    if(other){
+      const target=await agentProject({cwd:other}).catch(()=>null)
+      if(target&&target.project.group!==id)return {...target,useHead:true}
+    }
     const peer=await registeredWorktree(dir,common,used).catch(()=>null)
     if(peer){
       const selected=remember(peer,dir)

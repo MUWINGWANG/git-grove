@@ -134,7 +134,7 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
     if(target){
       // A recorded branch belongs to the original checkout only. Let Git
       // supply the current HEAD in a linked worktree or another project.
-      const branch=binding?binding.branch:target.linked?'':normalizeBranch(item.branch)
+      const branch=binding?binding.branch:(target.linked||target.useHead)?'':normalizeBranch(item.branch)
       send({...base,project:target.project,workspace:target.workspace,branch},force)
     }else{
       send({...base,reason:binding?'missing':item.reason||'missing'},force)
