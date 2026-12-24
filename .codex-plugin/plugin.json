@@ -1,6 +1,6 @@
 {
   "name": "git-grove",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Explore commits, branches and file changes beside your coding agent.",
   "license": "MIT",
   "author": {
@@ -10,7 +10,7 @@
   "interface": {
     "displayName": "Git Grove",
     "shortDescription": "Review Git history beside your agent",
-    "longDescription": "Follow the commit graph, check whether a change reached main, and inspect file diffs. The read-only companion can match the active Codex chat to a local branch or worktree.",
+    "longDescription": "Follow your coding conversation and remote main in one Git graph, inspect hover details and file diffs, and review what was merged without changing your checkout. Optional per-repository background fetch is off by default and only updates origin main tracking records.",
     "category": "Developer Tools",
     "developerName": "MUWINGWANG",
     "brandColor": "#127B60",

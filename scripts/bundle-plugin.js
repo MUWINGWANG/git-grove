@@ -14,7 +14,7 @@ for(const file of ['.codex-plugin/plugin.json','skills/git-grove/SKILL.md','scri
 if(process.platform==='darwin'){
  const {execFileSync}=require('node:child_process')
  const binary=path.join(dst,'native','GroveRail')
- execFileSync('swiftc',['-O','-target',process.arch==='arm64'?'arm64-apple-macosx13.0':'x86_64-apple-macosx13.0','native/Attach.swift','-o',binary])
+ execFileSync('swiftc',['-O','-gnone','-target',process.arch==='arm64'?'arm64-apple-macosx13.0':'x86_64-apple-macosx13.0','native/Attach.swift','-o',binary])
  execFileSync('codesign',['--force','--sign','-',binary],{stdio:'ignore'})
  execFileSync(binary,['--test-placement'])
 }
