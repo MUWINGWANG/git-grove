@@ -14,7 +14,7 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
   const links=new Map(),windows=new Map()
   let enabled=true,frame=null,selection,active=true,sequence=0,closed=false,timer,last=''
   const watched=new Map()
-  let signal,pendingEditor,loading
+  let signal,pendingEditor,loading,resolving,dirty=false
   try{
     if(fs.statSync(config).size<512*1024){
       const state=JSON.parse(fs.readFileSync(config,'utf8'))
@@ -38,7 +38,13 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
   }
   function schedule(delay=45){
     if(closed||timer||!active||!enabled)return
-    timer=setTimeout(()=>{timer=null;refresh()},delay)
+    timer=setTimeout(()=>{
+      timer=null
+      // Metadata may be written continuously. Finish one selection before
+      // rechecking it. A different foreground title still takes priority.
+      if(resolving){dirty=true;return}
+      refresh()
+    },delay)
     timer.unref?.()
   }
   function observe(files=[]){
@@ -54,24 +60,51 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
       const sessions=path.basename(file)==='sessions'
       const parent=sessions?file:path.dirname(file)
       const name=path.basename(file)
-      const changed=()=>schedule(frame?.app==='codex'?140:24)
-      let stream
+      const journal=name.endsWith('-wal')
+      const changed=()=>schedule(journal?16:24)
+      let stream,direct,stopped=false
+      // Directory events for writes to an already open WAL can be delayed
+      // or merged. Watch that file on macOS and rearm on atomic replacement.
+      function arm(){
+        if(stopped||direct||!journal||process.platform!=='darwin')return
+        try{
+          if(!fs.lstatSync(file,{throwIfNoEntry:false})?.isFile())return
+          const handle=direct=fs.watch(file,{persistent:false},event=>{
+            if(stopped||direct!==handle)return
+            if(event==='rename'){handle.close();direct=null}
+            changed()
+          })
+          handle.on('error',()=>{handle.close();if(direct===handle)direct=null})
+        }catch{}
+      }
+      arm()
       try{
         stream=fs.watch(parent,{persistent:false},(_,entry)=>{
-          if(!entry||(sessions?/^\d+\.json$/.test(entry):entry===name))changed()
+          if(!entry||(sessions?/^\d+\.json$/.test(entry):entry===name)){arm();changed()}
         })
         stream.on('error',()=>{stream.close();changed()})
       }catch{}
       // Retain a slow safety check for shared drives and lost kernel events.
       const cb=(now,then)=>{
-        if(now.mtimeMs!==then.mtimeMs||now.size!==then.size||now.ino!==then.ino)changed()
+        if(now.ino!==then.ino){direct?.close();direct=null}
+        if(now.mtimeMs!==then.mtimeMs||now.size!==then.size||now.ino!==then.ino){arm();changed()}
       }
-      fs.watchFile(file,{persistent:false,interval:stream?2000:340},cb)
-      watched.set(file,()=>{stream?.close();fs.unwatchFile(file,cb)})
+      fs.watchFile(file,{persistent:false,interval:journal?180:stream?2000:340},cb)
+      watched.set(file,()=>{stopped=true;direct?.close();stream?.close();fs.unwatchFile(file,cb)})
     }
   }
   async function refresh(force=false){
-    const turn=++sequence
+    const turn=resolving=++sequence
+    dirty=false
+    try{await resolveFrame(force,turn)}
+    finally{
+      if(resolving===turn){
+        resolving=null
+        if(dirty)schedule(0)
+      }
+    }
+  }
+  async function resolveFrame(force,turn){
     clearTimeout(loading)
     if(!enabled){observe();send({enabled:false},force);return}
     if(!frame||closed||!active)return
@@ -121,6 +154,9 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
       title:typeof value.title==='string'?value.title.slice(0,1024):'',permission:value.permission!==false}
     const same=frame&&next.app===frame.app&&next.window===frame.window&&next.pid===frame.pid
     if(!force&&active&&same&&frame.title===next.title&&frame.permission===next.permission)return
+    // The old selection may have scheduled an update just before a click.
+    // It must not supersede a new foreground lookup.
+    clearTimeout(timer);timer=null
     if(!same||frame.title!==next.title){
       selection=undefined
       if(!same||!signal?.editor)signal=undefined

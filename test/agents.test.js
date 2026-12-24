@@ -177,3 +177,30 @@ test('same-window editor updates follow the selected composer without a title ch
   }
   listener.close()
 })
+
+test('Codex refreshes the same visible chat on a branch-only WAL edit and ignores a busier chat',async t=>{
+  const {home,folder,dir,host,lookup,f}=setup(t)
+  const file=path.join(home,'.codex','state_5.sqlite')
+  const db=new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode=WAL')
+  t.after(()=>db.close())
+  const put=db.prepare('UPDATE threads SET git_branch=? WHERE id=?')
+  const seen=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,emit:c=>seen.push(c)})
+  t.after(()=>tracker.close())
+  await tracker.focus(host)
+  for(const branch of ['main','feature/streak','main']){
+    put.run(branch,'thread-a')
+    put.run('feature/another-chat','thread-c')
+    const ref='refs/heads/'+branch
+    for(let n=0;n<65&&seen.at(-1).branch!==ref;n++)await new Promise(r=>setTimeout(r,20))
+    const value=seen.at(-1)
+    assert.equal(value.scope,digest('codex\0thread-a'))
+    assert.equal(value.project.id,digest(dir))
+    assert.equal(value.branch,ref)
+    const history=await act({op:'history',repo:value.project.id,left:value.branch,focused:true,quick:true})
+    assert.equal(history.commits[0].id,f.git('rev-parse',branch))
+  }
+  assert.equal(seen.length,4)
+  assert.equal(f.git('branch','--show-current'),'feature/streak')
+})
