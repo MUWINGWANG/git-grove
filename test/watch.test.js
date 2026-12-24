@@ -266,3 +266,32 @@ test('an active ref survives lost filesystem notifications and stops checking wh
   await delay(200)
   assert.equal(n,stream.events.length)
 })
+
+test('a focused worktree notices main and origin/main moving even with no directory events',async t=>{
+  const {cwd,git,commit}=fixture()
+  commit()
+  const upstream='refs/remotes/origin/main',main='refs/heads/main'
+  git('update-ref',upstream,'HEAD')
+  const linked=cwd+'-topic'
+  git('worktree','add','-q','-b','topic',linked)
+  commit()
+  const repo=await add(linked)
+  const {EventEmitter}=require('node:events')
+  const handles=new Set()
+  t.mock.method(fs,'watch',()=>{
+    const w=new EventEmitter()
+    w.close=()=>handles.delete(w)
+    handles.add(w)
+    return w
+  })
+  const stream=await subscribe(t,repo,'ready','refs/heads/topic')
+  await delay(120)
+  const head=git('-C',linked,'rev-parse','HEAD')
+  await stream.change(()=>git('update-ref',upstream,'HEAD'))
+  await stream.change(()=>git('update-ref',main,head))
+  await stream.change(()=>git('update-ref','-d',upstream))
+  await stream.change(()=>git('update-ref',upstream,head))
+  assert.equal(git('-C',linked,'rev-parse','HEAD'),head)
+  await stream.close()
+  await until(()=>handles.size===0,'an inactive chat kept branch handles open')
+})

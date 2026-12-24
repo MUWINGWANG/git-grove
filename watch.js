@@ -20,7 +20,7 @@ function watch(dir,res,ref){
   streams++
   group.clients.add(res)
   // On macOS, directory notifications can arrive in a later FSEvents batch.
-  // Watch the selected loose file too. The directory watch stays authoritative
+  // Watch the selected tip and both main pointers. The directory watch stays authoritative
   // across checkout, packing, deletion and atomic file replacement.
   if(typeof ref==='string')watchTip(dir,res,ref)
   res.once('close',()=>{
@@ -38,9 +38,13 @@ function watchTip(dir,res,initial){
   // directory walks or object reads are needed on a quiet checkout.
   const implicit=!initial||initial==='HEAD'
   if(!implicit&&normalizeBranch(initial)!==initial)return
-  let closed=false,busy=false,pending=false,handle,timer,previous,common,head
+  const direct=new Map()
+  let closed=false,busy=false,pending=false,timer,previous,common,head
   let activeUntil=Date.now()+2000,headMark='',ref=implicit?'':initial
-  function detach(){handle?.close();handle=null}
+  function detach(){
+    for(const h of direct.values())h.close()
+    direct.clear()
+  }
   res.once('close',()=>{closed=true;clearTimeout(timer);detach()})
   function queue(delay){
     if(closed)return
@@ -55,15 +59,24 @@ function watchTip(dir,res,initial){
     if(s&&(!s.isFile()||s.size>maxBytes))throw Error('Unexpected Git metadata')
     return s?[s.dev,s.ino,s.ctimeMs,s.mtimeMs,s.size].join(':'):''
   }
-  function arm(file){
-    if(closed||handle||!file||process.platform!=='darwin')return
-    const current=handle=fs.watch(file,{persistent:false},()=>{
-      if(closed||handle!==current)return
-      detach()
-      if(busy)pending=true
-      else queue(0)
-    })
-    current.once('error',()=>{if(handle===current)detach()})
+  async function arm(file){
+    if(closed||direct.has(file)||process.platform!=='darwin')return
+    try{
+      if(await fs.promises.realpath(file)!==file||closed)return
+      const current=fs.watch(file,{persistent:false},()=>{
+        if(closed||direct.get(file)!==current)return
+        release()
+        if(busy)pending=true
+        else queue(0)
+      })
+      function release(){
+        if(direct.get(file)!==current)return
+        direct.delete(file)
+        current.close()
+      }
+      direct.set(file,current)
+      current.once('error',release)
+    }catch{} // Sampling still covers a replacement racing this watch.
   }
   async function sample(){
     if(closed||res.destroyed)return
@@ -83,9 +96,12 @@ function watchTip(dir,res,initial){
       }
       const file=ref?path.resolve(common,ref):null
       if(file&&!file.startsWith(common+path.sep))return
-      const loose=file?await stamp(file):''
-      const packed=ref&&!loose?await stamp(path.join(common,'packed-refs')):''
-      const next=headMark+'|'+loose+'|'+packed
+      // A remote update can move the cloud without touching HEAD. Check
+      // only these shared files, deduplicating main when it is also active.
+      const files=[...new Set([file,path.join(common,'refs/heads/main'),
+        path.join(common,'refs/remotes/origin/main'),path.join(common,'packed-refs')].filter(Boolean))]
+      const marks=await Promise.all(files.map(p=>stamp(p).catch(()=>'')))
+      const next=headMark+'|'+marks.join('|')
       if(closed||res.destroyed)return
       if(next!==previous){
         detach()
@@ -93,7 +109,9 @@ function watchTip(dir,res,initial){
         if(previous!==undefined&&!res.write(line('change')))return res.destroy()
         previous=next
       }
-      if(!handle&&loose&&process.platform==='darwin'&&await fs.promises.realpath(file)===file)arm(file)
+      if(process.platform==='darwin'){
+        await Promise.all(files.map((p,i)=>marks[i]&&!direct.has(p)?arm(p):null))
+      }
     }catch{
       // Directory notifications remain active for reftable, transient
       // metadata changes, unsupported filesystems and missing loose refs.
