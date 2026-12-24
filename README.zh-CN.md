@@ -94,7 +94,7 @@ npm --prefix desktop run package
 
 #### Mac
 
-在 Apple 芯片 Mac 上安装 Apple 命令行工具、Git 和官方 Node.js 22 的 arm64 发行包（至少 22.12，保留随附许可）。在仓库根目录运行下列命令，脚本会下载、校验并编译 Git，在 `dist/` 生成 DMG 和 ZIP。
+在 Apple 芯片 Mac 上安装 Apple 命令行工具、带 pip 的 Python 3、Git 和官方 Node.js 22 的 arm64 发行包（至少 22.12，保留随附许可）。在仓库根目录运行下列命令，脚本会下载、校验并编译 Git，在 `dist/` 生成 DMG 和 ZIP。
 
 ```sh
 npm test
