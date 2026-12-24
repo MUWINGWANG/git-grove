@@ -29,7 +29,7 @@ function railBadges(tip,marker){
  return '<span class="rail-pair'+(compact?' same-name':'')+'">'+railTag(tip)+railTag(primary)+'</span>'
 }
 
-function installPreview(native){
+function installPreview(native,markers){
  const root=document.documentElement, timeline=$('timeline'), rows=$('rows')
  const card=document.createElement('aside')
  card.id='commitPreview'
@@ -84,16 +84,17 @@ function installPreview(native){
  const inspecting=()=>main.classList.contains('inspect')
  const allowed=()=>root.dataset.grove==='list'&&!root.hasAttribute('data-dragging')&&!window.groveHidden&&!document.querySelector('dialog[open]')&&$('actions').hidden
  const selectedIndex=()=>ui.view.indexOf(ui.lookup.get(ui.selected))
- const currentRow=()=>$('git-row-'+state?.index)
+ const currentRow=()=>state?.marker||$('git-row-'+state?.index)
  const ready=()=>!card.hidden
  function close(returnFocus=false,changingRow=false){
    clearTimeout(pending);clearTimeout(leaving)
    queued=null
    if(!state)return
+   const owner=state.marker||timeline
    currentRow()?.removeAttribute('aria-controls')
    state=null
    if(returnFocus&&card.contains(document.activeElement)){
-     restore=true;timeline.focus({preventScroll:true});restore=false
+     restore=true;owner.focus({preventScroll:true});restore=false
    }
    if(ready()){
      card.hidden=true;card.replaceChildren()
@@ -150,18 +151,21 @@ function installPreview(native){
    }
    if(!ready()||!state)return
    const el=currentRow()
-   if(!el||!allowed()||ui.data?.commits[ui.view[state.index]]?.id!==state.id)return close()
+   if(!el?.isConnected||!allowed())return close()
+   const matches=state.marker?ui.mainTips.has(state.id):ui.data?.commits[ui.view[state.index]]?.id===state.id
+   if(!matches)return close()
    el.setAttribute('aria-controls',card.id)
    const row=el.getBoundingClientRect(),pane=timeline.getBoundingClientRect()
-   if(row.bottom<=pane.top||row.top>=pane.bottom)return close()
-   const y=Math.max(pane.top,Math.min(pane.bottom,row.top+row.height/2))
+   if(!state.marker&&(row.bottom<=pane.top||row.top>=pane.bottom))return close()
+   const mid=row.top+row.height/2
+   const y=state.marker?mid:Math.max(pane.top,Math.min(pane.bottom,mid))
    const {width,overlay}=frame()
    card.style.width=width+'px'
    // An inset preview shares the timeline. Leave the hovered row,
    // project toolbar and branch controls outside it, even on a short rail.
    const ceiling=overlay?pane.top:0,floor=overlay?pane.bottom:innerHeight
    if(overlay){
-     const above=row.top-ceiling-7,below=floor-row.bottom-7
+     const above=Math.min(row.top,floor)-ceiling-7,below=floor-row.bottom-7
      card.style.setProperty('--card-cap',Math.max(24,Math.floor(Math.max(above,below))-2)+'px')
    }
    const h=card.offsetHeight
@@ -169,10 +173,12 @@ function installPreview(native){
    if(overlay)top=row.bottom+h+7<=floor?row.bottom+3:row.top-h-3
    top=Math.round(Math.max(ceiling+4,Math.min(floor-h-4,top)))
    card.style.top=top+'px'
-   if(overlay){
+   // A footer preview keeps its button in place until dismissal.
+   if(!state.marker){
      const start=timeline.scrollTop+top-pane.top
-     window.railMarkerCover?.(Math.floor(start/height),Math.ceil((start+h)/height))
-   }else window.railMarkerCover?.()
+     if(overlay)window.railMarkerCover?.(Math.floor(start/height),Math.ceil((start+h)/height))
+     else window.railMarkerCover?.()
+   }
    card.style.setProperty('--tip',Math.max(14,Math.min(h-14,y-top-1))+'px')
    if(native&&!inspecting()&&placement!==top+':'+h){
      placement=top+':'+h
@@ -249,24 +255,27 @@ function installPreview(native){
    lastRegions=''
  }
  function initial(c,id){
-   return '<div class="preview-scroll"><section><div class="preview-by">'+icon('user')+'<b>'+esc(c?.a)+'</b> '+(c?icon('history')+ago(c.t)+' ('+fullDate.format(c.t*1000)+')':'')+'</div><div>'+esc(c?.s||id.slice(0,7))+'</div></section></div>'
+   if(!c)return '<div class="preview-scroll"><section>'+esc(short(id))+'</section></div>'
+   return '<div class="preview-scroll"><section><div class="preview-by">'+icon('user')+'<b>'+esc(c.a)+'</b> '+
+     icon('history')+ago(c.t)+' ('+fullDate.format(c.t*1000)+')</div><div>'+esc(c.s||id.slice(0,7))+'</div></section></div>'
  }
- function show(index,keyboard=false){
-   const c=ui.data?.commits[ui.view[index]]
-   if(!c||!allowed())return
-   if(!keyboard&&dismissed===c.id)return
+ function show(index,keyboard=false,marker=null){
+   const c=ui.data?.commits[marker?ui.lookup.get(marker.dataset.tip):ui.view[index]]
+   const id=marker?marker.dataset.tip:c?.id
+   if(!id||!allowed()||(marker&&!ui.mainTips.has(id)))return
+   if(!keyboard&&dismissed===id)return
    dismissed=null
    clearTimeout(leaving)
-   if(c.id===docked){close();return}
-   if(state?.id===c.id){if(keyboard)state.keyboard=true;return}
+   if(id===docked){close();return}
+   if(state?.id===id&&state.marker===marker){if(keyboard)state.keyboard=true;return}
    const changingRow=ready()
    close(false,changingRow)
-   const ticket=state={index,id:c.id,keyboard}
-   const key=cacheKey(c.id), saved=cached(c.id)
+   const ticket=state={index,id,keyboard,marker}
+   const key=cacheKey(id), saved=cached(id)
    // Show the local subject on entry. Only the expensive Git request waits
    // for a brief pause, so moving across several rows feels instantaneous.
    if(saved)fill(card,saved)
-   else card.innerHTML=initial(c,c.id)
+   else card.innerHTML=initial(c,id)
    card.hidden=false
    reposition()
    if(saved||state!==ticket)return
@@ -277,7 +286,7 @@ function installPreview(native){
        // Reuse a pending read when the pointer returns. If Git is slow,
        // retain just the latest hovered row instead of building a backlog.
        if(inFlight.size>=2){queued=load;return}
-       reply=api('details',{id:c.id,preview:true},controller.signal).finally(()=>{
+       reply=api('details',{id,preview:true},controller.signal).finally(()=>{
          if(inFlight.get(key)!==reply)return
          inFlight.delete(key)
          const next=queued
@@ -292,7 +301,7 @@ function installPreview(native){
        fill(card,remember(data))
      }catch(e){
        if(ticket!==state||!allowed())return
-       card.innerHTML=initial(c,c.id)+'<section role="status">'+esc(e.message)+'</section>'
+       card.innerHTML=initial(c,id)+'<section role="status">'+esc(e.message)+'</section>'
      }
      reposition()
      if(ticket.focusAction)card.querySelector('button')?.focus()
@@ -303,6 +312,7 @@ function installPreview(native){
    clearTimeout(leaving)
    if(!state)return
    leaving=setTimeout(()=>{
+     if(state?.marker?.matches(':hover,:focus-visible'))return
      if(!card.matches(':hover,:focus-within')&&!(state?.keyboard&&document.activeElement===timeline))close()
    },165)
  }
@@ -318,6 +328,19 @@ function installPreview(native){
  function resume(){
    if(pointerY!=null)pointer(pointerY)
  }
+ // Use the row preview for offscreen and divergent tips as well. A
+ // marker can name a real commit outside the current ancestry or page.
+ markers.addEventListener('pointerover',e=>{
+   const button=e.target.closest('button')
+   if(!button||button.contains(e.relatedTarget)||e.pointerType==='touch'||card.contains(document.activeElement))return
+   pointerY=null
+   show(-1,false,button)
+ })
+ markers.addEventListener('pointerleave',()=>{dismissed=null;leave()})
+ markers.addEventListener('focusin',e=>{
+   if(!restore&&e.target.matches('button:focus-visible'))show(-1,true,e.target)
+ })
+ markers.addEventListener('focusout',leave)
  rows.addEventListener('pointerover',e=>{
    const row=e.target.closest('[data-entry]')
    if(!row||row.contains(e.relatedTarget)||e.pointerType==='touch'||card.contains(document.activeElement))return
@@ -341,8 +364,8 @@ function installPreview(native){
  window.addEventListener('resize',reposition)
  const observer=new ResizeObserver(reposition)
  observer.observe(card);observer.observe(panel)
- document.addEventListener('pointerdown',e=>{if(!card.contains(e.target)&&!rows.contains(e.target))close()},true)
- document.addEventListener('focusin',e=>{if(e.target!==timeline&&!card.contains(e.target))close()})
+ document.addEventListener('pointerdown',e=>{if(!card.contains(e.target)&&!rows.contains(e.target)&&!markers.contains(e.target))close()},true)
+ document.addEventListener('focusin',e=>{if(e.target!==timeline&&!card.contains(e.target)&&!markers.contains(e.target))close()})
  document.addEventListener('keydown',e=>{
    if(!allowed())return
    const inCard=card.contains(e.target)
@@ -350,10 +373,10 @@ function installPreview(native){
      dismissed=state.id;e.stopImmediatePropagation();e.preventDefault();close(true);return
    }
    if(e.key==='Tab'&&state){
-     if(e.target===timeline&&!e.shiftKey){
+     if(e.target===(state.marker||timeline)&&!e.shiftKey){
        e.preventDefault();state.focusAction=true;card.querySelector('button')?.focus()
      }else if(inCard&&e.shiftKey&&e.target===card.querySelector('button')){
-       e.preventDefault();restore=true;timeline.focus({preventScroll:true});restore=false
+       e.preventDefault();restore=true;(state.marker||timeline).focus({preventScroll:true});restore=false
      }
      return
    }

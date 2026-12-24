@@ -82,7 +82,6 @@
    if(label)b.insertAdjacentText('beforeend',label)
    b.addEventListener('click',()=>{$('actions').hidden=true})
  }
- window.grovePreview=installPreview(native)
  window.railPointer=y=>{
    if(dragging)return
    const wasGrip=overGrip
@@ -117,6 +116,7 @@
  const markers=document.createElement('div')
  markers.id='mainRefs'
  $('more').before(markers)
+ window.grovePreview=installPreview(native,markers)
  let lastMarkers='',first=0,end=0,coveredFrom=0,coveredTo=0
  window.railMarkers=(start=0,stop=0)=>{
    first=start;end=stop
@@ -142,7 +142,7 @@
      const label=refs.map(t=>name(t.ref)).join(' · ')+' · '+short(id)
      const action=position<0?labelFor('查看提交 ','Show commit '):labelFor('定位提交 ','Go to commit ')
      const title=esc(action+label)
-     html+='<button data-tip="'+id+'" data-ref="'+esc(r.ref)+'" title="'+title+'" aria-label="'+title+'">'+
+     html+='<button data-tip="'+id+'" data-ref="'+esc(r.ref)+'" aria-haspopup="dialog" aria-label="'+title+'">'+
        icon(remote(r.ref)?'cloud':'branch')+'<span>'+railRefText(r.ref)+'</span>'+
        (position<0||inside?'':icon(position<first?'up':'down'))+'</button>'
    }

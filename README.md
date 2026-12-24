@@ -38,7 +38,7 @@ Git Grove puts a read-only Git history beside the conversation. Hover over a dot
 
 **Linux docking requires X11 or an agent visible through XWayland.** Use **Float** for a native Wayland-only agent.
 
-Blue marks the selected branch. The orange cloud shows `origin/main` at the commit recorded by your last fetch. Branches that point to the same commit share a dot. If the tip is offscreen or behind a preview, use its label at the bottom to find it.
+Blue marks the selected branch. The orange cloud shows `origin/main` at the commit recorded by your last fetch. Branches that point to the same commit share a dot. If the tip is offscreen or behind a preview, hover over its label at the bottom to read the commit.
 
 ## Follow the current conversation
 

@@ -35,7 +35,7 @@ An attached thread with the same title and workspace as its parent can appear tw
 
 Blue marks the branch you are following. Orange marks `main` and its remote counterpart. When `main` and `origin/main` share a commit, the cloud stays on that one dot. Hover to see both names.
 
-If a tip is offscreen or behind a preview, click its label at the bottom to locate the commit. If the histories have diverged, the same button opens the main commit directly. Your selected branch stays in view.
+If a tip is offscreen or behind a preview, hover over its label at the bottom to read the commit. Click to locate it in the graph or open its details if it lies outside the selected branch’s history. Your branch stays in view.
 
 If the repository has no `main`, Git Grove uses the locally recorded default branch, `master` or the sole tracked upstream under its actual name. Remote labels reflect the last local fetch.
 

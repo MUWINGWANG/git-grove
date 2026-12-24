@@ -71,6 +71,30 @@ async function run(){
     const localMain=f.git('rev-parse','main'),remoteMain=f.git('rev-parse','origin/main')
     const jumps=()=>page.locator('#mainRefs button').evaluateAll(list=>list.map(b=>b.dataset.tip))
     assert.deepEqual(await jumps(),[localMain,remoteMain])
+    const previewTip=async (locator,id)=>{
+      await locator.hover()
+      await page.waitForFunction(short=>document.querySelector('#commitPreview button [role=status]')?.innerText===short,id.slice(0,7),{timeout:2500})
+      assert.equal(await page.evaluate(()=>ui.data.left.ref),a.branch)
+      assert.equal(await page.locator('#git-row-0 [data-node]').getAttribute('data-node'),f.git('rev-parse','HEAD'))
+      assert.ok(await page.evaluate(()=>$('commitPreview').getBoundingClientRect().bottom<=
+        document.querySelector('.status').getBoundingClientRect().top))
+    }
+    await page.locator('#branchBar').focus()
+    await page.keyboard.press('Tab')
+    await page.waitForSelector('#commitPreview button')
+    await page.keyboard.press('Tab')
+    assert.ok(await page.evaluate(()=>$('commitPreview').contains(document.activeElement)))
+    await page.keyboard.press('Escape')
+    assert.ok(await page.evaluate(()=>$('mainRefs').firstElementChild===document.activeElement))
+    assert.ok(await page.locator('#commitPreview').isHidden())
+    await previewTip(page.locator('#mainRefs button').last(),remoteMain)
+    // The pointer is still on the remote button when the remote advances.
+    const adjacent=f.git('rev-parse','origin/main~1')
+    for(const id of [adjacent,remoteMain]){
+      f.git('update-ref','refs/remotes/origin/main',id)
+      await page.waitForFunction(short=>document.querySelector('#commitPreview button [role=status]')?.innerText===short,id.slice(0,7),{timeout:2500})
+    }
+    await previewTip(page.locator('#mainRefs button').first(),localMain)
     await page.locator('#mainRefs button').first().click()
     await page.waitForFunction(id=>ui.detail?.id===id,localMain)
     assert.equal(await page.evaluate(()=>ui.data.left.ref),a.branch)
@@ -146,8 +170,9 @@ async function run(){
     assert.deepEqual(await jumps(),[parent])
     const covered=page.locator('#mainRefs button')
     await cloud(covered)
-    await covered.hover()
-    await page.waitForSelector('#commitPreview',{state:'hidden'})
+    await previewTip(covered,parent)
+    await page.waitForSelector('#commitPreview [data-ref="refs/remotes/origin/main"]')
+    await page.waitForSelector('#commitPreview [data-ref="refs/heads/main"]')
     await covered.click()
     await page.waitForFunction(id=>ui.detail?.id===id,parent)
     assert.equal(await page.evaluate(()=>ui.data.left.ref),a.branch)
