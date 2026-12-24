@@ -250,7 +250,7 @@ async function readHistory(dir,q){
   const all=q.all===true
   const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits,focused]))
   if(version===q.known)return {version,unchanged:true}
-  const out={version,left,base,all,head,branches,tags,ahead:0,behind:0,common:'',commits:[],more:false}
+  const out={version,left,base,all,head,branches,tags,defaultRef:sym,ahead:0,behind:0,common:'',commits:[],more:false}
   if(!left.id)return missing?{...out,missing}:out
   const offset=Number.isSafeInteger(q.offset)&&q.offset>0&&q.offset<=2147483647?q.offset:0
   if(offset && q.version!==version)return {reload:true}

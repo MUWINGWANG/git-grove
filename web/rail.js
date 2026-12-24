@@ -114,6 +114,32 @@
  branches.setAttribute('aria-expanded','false')
  branches.title=labelFor('选择分支与筛选范围','Choose branches and filters')
  status.prepend(branches)
+ const markers=document.createElement('div')
+ markers.id='mainRefs'
+ $('more').before(markers)
+ let lastMarkers=''
+ window.railMarkers=(first=0,end=0)=>{
+   // Offscreen and divergent tips stay reachable without inserting a
+   // fake graph row, changing branches or walking unrelated history.
+   let html=''
+   for(const {id,refs,position} of ui.mainTips.values()){
+     if(position>=first&&position<end)continue
+     const r=refs.find(t=>t.ref!==ui.data.left.ref)
+     if(!r)continue
+     const label=refs.map(t=>name(t.ref)).join(' · ')+' · '+short(id)
+     const action=position<0?labelFor('查看提交 ','Show commit '):labelFor('定位提交 ','Go to commit ')
+     const title=esc(action+label)
+     html+='<button data-tip="'+id+'" data-ref="'+esc(r.ref)+'" title="'+title+'" aria-label="'+title+'">'+
+       icon(remote(r.ref)?'cloud':'branch')+'<span>'+railRefText(r.ref)+'</span>'+
+       (position<0?'':icon(position<first?'up':'down'))+'</button>'
+   }
+   if(html===lastMarkers)return
+   markers.innerHTML=lastMarkers=html
+ }
+ markers.onclick=e=>{
+   const id=e.target.closest('button')?.dataset.tip
+   if(id&&ui.mainTips.has(id))select(id)
+ }
  branches.onclick=()=>{
    const open=panel.classList.toggle('show-refs')
    branches.setAttribute('aria-expanded',String(open))

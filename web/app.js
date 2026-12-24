@@ -14,7 +14,7 @@ if(uiLocale==='en-US'){
  for(const el of document.querySelectorAll('[data-en]'))el.textContent=el.dataset.en
 }
 const ui={projects:[],repo:'',focused:false,contextPending:false,data:null,mode:'both',left:'',base:'',selected:'',detail:null,
-  view:[],layout:[],labels:new Map(),lookup:new Map(),page:0,request:0,picked:0,preview:0,
+  view:[],layout:[],mainTips:new Map(),labels:new Map(),lookup:new Map(),page:0,request:0,picked:0,preview:0,
   choice:'',currentFile:0,openGroups:new Set(),paused:false,liveError:false,loading:false}
 const main=document.querySelector('main')
 const narrow=matchMedia('(max-width: 870px)')
@@ -311,11 +311,17 @@ function verifiedSamePage(old,data){
    const p=old.commits[i]
    return p.id===c.id&&p.t===c.t&&p.a===c.a&&p.s===c.s&&String(p.parents)===String(c.parents)
  }))return false
- return ['head','left','base','branches','tags'].every(key=>JSON.stringify(old[key])===JSON.stringify(data[key]))
+ return ['head','left','base','branches','tags','defaultRef'].every(key=>JSON.stringify(old[key])===JSON.stringify(data[key]))
 }
 function presentHistory(d,first,append=false){
    ui.data=d
-   ui.layout=displayGraph(d.commits,d.left.id,d.base.id,!!(d.ahead&&d.behind))
+   ui.mainTips=new Map()
+   for(const r of mainReferences(d)){
+     const tip=ui.mainTips.get(r.id)||{id:r.id,refs:[]}
+     tip.refs.push(r)
+     ui.mainTips.set(r.id,tip)
+   }
+   ui.layout=displayGraph(d.commits,d.left.id,d.base.id,!!(d.ahead&&d.behind),ui.mainTips)
    ui.lookup=new Map(d.commits.map((c,i)=>[c.id,i]))
    setLabels();renderTabs()
    if(first)$('timeline').scrollTop=0
@@ -352,7 +358,9 @@ async function refresh(force=false,append=false,verify=false){
    if(d.reload)return refresh(true)
    updated()
    clearTimeout(verifyTimer)
-   if(d.provisional)verifyTimer=setTimeout(()=>refresh(false,false,true),650)
+   // A ref event with no new commit on the selected branch can be main
+   // moving. Recheck the other labels promptly, even on a cached page.
+   if(d.provisional)verifyTimer=setTimeout(()=>refresh(false,false,true),d.unchanged?60:650)
    if(d.unchanged){
      if(previous&&!d.provisional)previous.provisional=false
      return
@@ -403,7 +411,8 @@ function resetProject(){
  window.grovePreview?.cancelReads()
  ui.preview++;ui.liveError=false;syncLamp()
  ui.repo='';ui.followed=false;ui.data=null;ui.view=[];ui.mode='both';ui.left='';ui.base='';ui.focused=false
- ui.layout=[];ui.lookup.clear();ui.labels.clear()
+ ui.layout=[];ui.lookup.clear();ui.labels.clear();ui.mainTips.clear()
+ window.railMarkers?.()
  main.classList.remove('inspect');resetDetail()
  $('query').value='';$('queryBar').hidden=true;clearPath()
  $('tabs').innerHTML='';$('common').hidden=true;$('base').innerHTML='';$('left').innerHTML=''
@@ -471,6 +480,8 @@ function filterRows(first=false,append=false) {
  }
  if(first)$('timeline').scrollTop=0
  const size=ui.view.length
+ for(const tip of ui.mainTips.values())tip.position=ui.view.indexOf(ui.lookup.get(tip.id))
+ if(!size)window.railMarkers?.()
  $('rows').style.height=size?size*height+'px':'auto'
  $('loaded').textContent=(query||mask?labelFor('匹配 ','Matches ')+fmt(size)+labelFor(' 条 · ',' · '):'')+labelFor('已载入 ','Loaded ')+fmt(d.commits.length)+labelFor(' 条提交',d.commits.length===1?' commit':' commits')
  $('more').hidden=!d.more
@@ -496,6 +507,7 @@ function draw(){
  const compact=document.documentElement.dataset.grove==='line'
  const thin=document.documentElement.dataset.grove==='list'
  const rail=compact||thin
+ if(rail)window.railMarkers?.(Math.ceil(pane.scrollTop/height),Math.floor((pane.scrollTop+pane.clientHeight)/height))
  const hideLines=$('query').value.trim()!==''||!!ui.pathIDs
  const depths=rows.map(g=>hideLines?0:Math.max(g.lane,...g.lines.map(l=>Math.max(l[1],l[2]))))
  const max=Math.max(1,...depths)
@@ -531,17 +543,18 @@ function draw(){
      path+='<circle cx="'+cx+'" cy="'+mid+'" r="'+(sel?5.5:4.6)+'" fill="'+(merge?'var(--paper)':color)+'" stroke="'+(merge?color:'var(--paper)')+'" stroke-width="'+(merge?2:1.1)+'"/>'
      if(merge)path+='<circle cx="'+cx+'" cy="'+mid+'" r="1.6" fill="'+color+'"/>'
    }
-   const refs=ui.labels.get(c.id)||[],ref=refs[0]?.ref
+   const refs=ui.labels.get(c.id)||[],ref=refs[0]?.ref,marker=ui.mainTips.get(c.id)
    const hint=[c.s,c.a+'  '+date(c.t,true),...refs.map(x=>name(x.ref))].join('\n')
    const entry=start+j
    const track=thin?'--track:'+Math.ceil(25+gap*depths[j])+'px;':''
-   const desc=rail?'aria-label="'+esc((head?labelFor('当前提交，','Current commit, '):'')+(merge?labelFor('合并提交，','Merge commit, '):'')+hint)+'"':'title="'+esc(hint)+'"'
+   const desc=rail?(marker?'data-main-tip="true" ':'')+'aria-label="'+esc((head?labelFor('当前提交，','Current commit, '):'')+(merge?labelFor('合并提交，','Merge commit, '):'')+hint)+'"':'title="'+esc(hint)+'"'
    html+='<div id="git-row-'+entry+'" data-entry="'+entry+'" role="option" aria-selected="'+sel+'" aria-posinset="'+(entry+1)+'" aria-setsize="'+ui.view.length+'" class="grid row'+(sel?' selected':'')+(head?' head':'')+'" style="'+track+'top:'+entry*height+'px" '+desc+'>'+
      '<svg class="glyph" aria-hidden="true">'+path+'</svg>'
    if(thin){
-     // Usual comparison view shows only its two tips. All references remain in the preview.
-     const tip=refs.find(r=>(!ui.focused&&r.ref===d.head.ref)||r.ref===d.left.ref||r.ref===d.base.ref)|| (d.all?refs[0]:null)
-     html+='<div class="rail-copy"><span dir="auto" class="rail-title">'+esc(c.s||labelFor('无标题','Untitled'))+'</span>'+(tip?railTag(tip):'')+'</div>'
+     const tip=refs.find(r=>r.ref===d.left.ref)||refs.find(r=>r.ref===d.base.ref||(!ui.focused&&r.ref===d.head.ref))||
+       (d.all&&!marker?refs[0]:null)
+     const badges=railBadges(tip,marker)
+     html+='<div class="rail-copy"><span dir="auto" class="rail-title">'+esc(c.s||labelFor('无标题','Untitled'))+'</span>'+badges+'</div>'
    }else if(!compact){
      const label=ref===d.left.ref?'left':ref===d.base.ref?'right':ref?.startsWith('refs/tags/')?'tag':''
      const badge=ref?'<span class="badge '+label+'">'+icon(label==='tag'?'tag':remote(ref)?'cloud':'branch')+'<span>'+esc(name(ref))+'</span></span>':''

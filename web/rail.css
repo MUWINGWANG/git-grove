@@ -80,6 +80,21 @@ html[data-grove][data-web-dock] main.inspect .details,html[data-grove][data-web-
 .rail-tag .icon,.hover-card .icon{width:13px;height:13px}
 .rail-tag:is(.head,.left){color:white;background:var(--ref-blue)}
 .rail-tag.base{color:white;background:var(--ref-orange)}
+.rail-pair{display:inline-flex;align-items:center;gap:3px;flex:none;min-width:0;max-width:min(146px,80%)}
+.rail-pair .rail-tag{min-width:0;max-width:none;flex:0 1 auto}
+.rail-pair .rail-tag.base{max-width:62%;flex-shrink:0}
+.rail-pair.same-name .rail-tag:last-child{width:20px;padding:0;justify-content:center}
+.rail-pair.same-name .rail-tag:last-child span{display:none}
+[data-grove=line] .row[data-main-tip]::after{content:"";position:absolute;right:1px;top:7px;width:3px;height:10px;border-radius:2px;background:var(--g1)}
+[data-grove] .status #mainRefs{display:flex;align-items:center;gap:2px;max-width:70%;flex:none;min-width:0}
+[data-grove] .status #mainRefs:empty{display:none}
+[data-grove] .status #mainRefs button{height:20px;min-width:0;gap:2px;padding:0 3px;font:500 11px var(--sans);border-radius:10px;background:var(--lav);color:var(--violet)}
+[data-grove] .status #mainRefs button:hover{background:var(--ref-orange);color:white}
+[data-grove] .status #mainRefs button span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+[data-grove] #mainRefs .icon{width:12px;height:12px}
+[data-grove] #mainRefs:has(button+button) .icon:last-child{display:none}
+[data-grove] .status:has(#mainRefs:not(:empty)) #more{width:24px;padding:0;font-size:0}
+[data-grove] .status:has(#mainRefs:not(:empty)) #more::before{content:"…";font-size:14px}
 [data-grove] .status{height:25px;padding:0 3px;gap:2px;background:var(--wash);border-top:1px solid var(--line)}
 [data-grove] .status #branchBar{max-width:100%;padding:0 5px;gap:5px;justify-content:flex-start;flex:0 1 auto;color:var(--ink);background:transparent;font-size:12px;height:24px}
 [data-grove] .status #branchBar span{overflow:hidden;text-overflow:ellipsis}
@@ -172,7 +187,14 @@ html[data-grove][data-web-dock] main.inspect .details,html[data-grove][data-web-
 [data-grove] #sprig:hover{color:var(--deep);background:var(--active)}
 /* Only if the entire free strip beside the host is narrower than the list. */
 @media(max-width:208px){
-  [data-grove=list] :is(#range,#searchBtn,#stick,#more,.rail-copy .rail-tag){display:none}
+  [data-grove=list] :is(#range,#searchBtn,#stick,#more,.rail-copy .rail-tag:not(.base)){display:none}
+  [data-grove=list] .rail-copy .rail-pair{max-width:100%}
+  [data-grove=list] .row[data-main-tip] .rail-copy>.rail-tag,
+  [data-grove=list] .rail-copy .rail-tag.base{display:inline-flex;max-width:min(68px,100%);font-size:11px}
+  [data-grove=list] .rail-pair.same-name .rail-tag:last-child{width:auto;padding:0 4px}
+  [data-grove=list] .rail-pair.same-name .rail-tag:last-child>span{display:inline}
+  [data-grove=list] :is(.rail-copy,#mainRefs) .origin-prefix,
+  [data-grove=list] #mainRefs .icon:last-child{display:none}
   [data-grove=list] .top{padding-right:2px}
   [data-grove=list] #repo .icon{display:none}
   [data-grove=list] #dockOptions{grid-template-columns:1fr}
@@ -186,6 +208,14 @@ html[data-grove][data-web-dock] main.inspect .details,html[data-grove][data-web-
   [data-grove=list] .hover-card .preview-by{font-size:12px}
   [data-grove=list] .hover-card .preview-by time{display:block}
   [data-grove=list] .hover-card footer{gap:1px;padding:1px 4px;overflow-wrap:anywhere}
+}
+@media(max-width:159px){
+  [data-grove=list] .status #mainRefs{max-width:calc(100% - 26px)}
+  [data-grove=list] .status #mainRefs:has(button+button) button+button>span{display:none}
+  [data-grove=list] .status:has(#mainRefs button+button) #branchBar{padding:0 2px}
+  [data-grove=list] .status:has(#mainRefs button+button) #branchBar span,
+  [data-grove=list] .row[data-main-tip] .rail-tag[data-ref^="refs/heads/"] .icon{display:none}
+  [data-grove=list] .row[data-main-tip] .rail-copy .rail-tag{padding:0 4px}
 }
 /* A retry must never paint an error paragraph over a 38 px graph. */
 [data-grove=line] #notice{display:none!important}

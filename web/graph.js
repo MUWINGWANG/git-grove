@@ -5,10 +5,30 @@
 function graph(commits, left, right, separated) {
   return layoutGraph(commits,left,right,separated,false)
 }
-function displayGraph(commits,left,right,separated) {
-  return layoutGraph(commits,left,right,separated,true)
+// A marker annotates an existing commit. It is never a second traversal
+// root, so showing main cannot pull unrelated commits into a followed chat.
+function mainReferences({branches,defaultRef,left}){
+  const known=new Map(branches.map(r=>[r.ref,r]))
+  const remotes=branches.filter(r=>r.ref.startsWith('refs/remotes/'))
+  function named(branch){
+    const matches=remotes.filter(r=>r.ref.split('/').slice(3).join('/')===branch)
+    const remote=known.get('refs/remotes/origin/'+branch)||matches.find(r=>r.ref===defaultRef)||
+      (matches.length===1?matches[0]:null)
+    return [known.get('refs/heads/'+branch),remote].filter(Boolean)
+  }
+  const main=named('main')
+  if(main.length)return main
+  if(defaultRef&&known.has(defaultRef))return [known.get(defaultRef)]
+  const master=named('master')
+  if(master.length)return master
+  // A checkout without origin/HEAD may only have one tracking branch.
+  // Use the actual upstream name, without calling it "main".
+  return remotes.length===1&&remotes[0].ref===left?.upstream?remotes:[]
 }
-function layoutGraph(commits,left,right,separated,compact) {
+function displayGraph(commits,left,right,separated,markers) {
+  return layoutGraph(commits,left,right,separated,true,markers)
+}
+function layoutGraph(commits,left,right,separated,compact,markers) {
   const lanes = [], ancestry = new Map()
   if (left) ancestry.set(left,1)
   if (right) ancestry.set(right,(ancestry.get(right)||0)|2)
@@ -36,7 +56,7 @@ function layoutGraph(commits,left,right,separated,compact) {
     if(lane<0)lane=available()
     // A reference can sit partway down an existing first-parent lane. Only
     // change its color at the node; the incoming segment belongs to its child.
-    const color=id===left ? 0 : id===right ? 1 : (lanes[lane]?.color ?? branchColor())
+    const color=id===left ? 0 : (id===right||markers?.has(id)) ? 1 : (lanes[lane]?.color ?? branchColor())
     // Reclaim adjacent gaps at actual nodes, never mid-edge or across other lines.
     while(lane>0 && !lanes[lane-1])lane--
     lanes.forEach((edge,i)=>{
@@ -91,4 +111,4 @@ function layoutGraph(commits,left,right,separated,compact) {
     return {lane,color,lines,mask}
   })
 }
-if(typeof module!=='undefined')module.exports={graph,displayGraph}
+if(typeof module!=='undefined')module.exports={graph,displayGraph,mainReferences}

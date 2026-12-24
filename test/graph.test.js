@@ -166,3 +166,29 @@ test('路径必须是明确的本地项目，不能把 Git 参数当作路径',a
  await assert.rejects(resolvePath('--help'))
  await assert.rejects(resolvePath('https://example.invalid/project.git'))
 })
+
+test('main markers follow actual refs and never turn a similarly named feature into main',()=>{
+  const {mainReferences}=require('../web/graph')
+  const branches=[
+    {ref:'refs/heads/feature/main',id:'A'},
+    {ref:'refs/remotes/origin/main',id:'B'},
+    {ref:'refs/heads/main',id:'C'},
+    {ref:'refs/tags/main',id:'D'}
+  ]
+  assert.deepEqual(mainReferences({branches}),[branches[2],branches[1]])
+  assert.deepEqual(mainReferences({branches:[branches[0]]}),[])
+  const upstream={ref:'refs/remotes/origin/release',id:'A'}
+  const other={ref:'refs/remotes/origin/fix',id:'F'}
+  assert.deepEqual(mainReferences({branches:[upstream,other],defaultRef:upstream.ref}),[upstream])
+  assert.deepEqual(mainReferences({branches:[upstream,other]}),[])
+  assert.deepEqual(mainReferences({branches:[upstream],left:{upstream:upstream.ref}}),[upstream])
+  assert.deepEqual(mainReferences({branches:[{ref:'refs/heads/master',id:'M'}]}).map(r=>r.id),['M'])
+})
+test('a main marker colors its actual node without adding an edge or changing ancestry',()=>{
+  const commits=[{id:'A',parents:['B']},{id:'B',parents:['C']},{id:'C',parents:[]}]
+  const view=displayGraph(commits,'A','',false,new Set(['B','A','unrelated']))
+  assert.deepEqual(view.map(n=>n.color),[0,1,1])
+  assert.deepEqual(view.map(n=>n.mask),[1,1,1])
+  assert.equal(view.length,commits.length)
+  verifyEdges(commits,view)
+})

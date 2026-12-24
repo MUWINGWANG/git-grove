@@ -1,10 +1,25 @@
 'use strict'
 // Shared reference styling in the list and its non-modal commit preview.
+function railRefText(ref){
+ const label=name(ref)
+ return remote(ref)&&label.startsWith('origin/')?'<span class="origin-prefix">origin/</span>'+esc(label.slice(7)):esc(label)
+}
 function railTag(r){
  const ref=r.ref, d=ui.data
- const kind=ref===d.head.ref?'head':ref===d.left.ref?'left':ref===d.base.ref?'base':''
+ const marker=ui.mainTips.get(r.id)?.refs.some(t=>t.ref===ref)
+ const kind=ref===d.left.ref?(ui.focused||ref===d.head.ref?'head':'left'):
+   marker||ref===d.base.ref?'base':!ui.focused&&ref===d.head.ref?'head':''
  const symbol=kind==='head'?'current':remote(ref)?'cloud':ref.startsWith('refs/tags/')?'tag':'branch'
- return '<span class="rail-tag '+kind+'">'+icon(symbol)+'<span dir="auto">'+esc(name(ref))+'</span></span>'
+ return '<span class="rail-tag '+kind+'" data-ref="'+esc(ref)+'">'+icon(symbol)+'<span dir="auto">'+railRefText(ref)+'</span></span>'
+}
+// The list has room for a branch and a second pointer, never a second
+// node. Full local and remote names are also present in the preview.
+function railBadges(tip,marker){
+ const primary=marker?.refs.find(r=>r.ref!==tip?.ref)
+ if(!tip)return primary?railTag(primary):''
+ if(!primary)return railTag(tip)
+ const shared=remote(primary.ref)&&name(primary.ref)==='origin/'+name(tip.ref)
+ return '<span class="rail-pair'+(shared?' same-name':'')+'">'+railTag(tip)+railTag(primary)+'</span>'
 }
 
 function installPreview(native){
