@@ -61,4 +61,13 @@ test('浏览器不向其他来源、匿名请求或无效路径泄露项目',asy
  const {projects}=await (await post({op:'projects'})).json()
  assert.equal(projects.length,1)
  assert.equal(projects[0].name,'spring-garden')
+ const repo=projects[0].id
+ assert.equal((await post({op:'fetchSettings',repo,enabled:true},'https://example.invalid')).status,403)
+ assert.equal((await post({op:'fetchSettings',repo,enabled:true},origin,'')).status,403)
+ assert.equal((await post({op:'fetchSettings',repo:'../unknown',enabled:true})).status,400)
+ assert.equal((await post({op:'fetchSettings',repo,enabled:'true'})).status,400)
+ const settings=await (await post({op:'fetchSettings',repo})).json()
+ assert.equal(settings.enabled,false)
+ assert.equal(settings.available,false)
+ assert.equal((await post({op:'fetchSettings',repo,enabled:true})).status,400)
 })

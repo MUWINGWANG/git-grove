@@ -22,6 +22,7 @@
   <button id="repo" class="picker" title="切换或添加项目 (⌘ K)" data-en-title="Switch or add a project (⌘ K)"><i data-icon="folder"></i><b id="repoName" data-en="Select a project">选择项目</b><i data-icon="chevron"></i></button>
   <span class="spacer"></span>
   <button id="live" class="bare" title="暂停自动刷新" data-en-title="Pause automatic refresh"><span class="lamp"></span><span id="liveText" data-en="Auto-refresh">自动刷新</span></button>
+  <div id="fetchControl"><button id="backgroundFetch" class="bare" role="switch" aria-checked="false" disabled aria-describedby="fetchStatus" data-en="Background fetch: off">后台 fetch：关</button><span id="fetchStatus" role="status"></span><span id="mainStatus"></span></div>
   <button id="refresh" class="tool" title="立即刷新" data-en-title="Refresh now" aria-label="立即刷新" data-en-aria-label="Refresh now"><i data-icon="refresh"></i></button>
   <button class="tool" hidden id="browser" title="复制本机浏览器链接，可在 Codex 中打开" data-en-title="Copy local link for Codex" aria-label="复制本机浏览器链接" data-en-aria-label="Copy local link"><i data-icon="browser"></i></button><span class="divider end"></span>
   <button id="theme" class="tool" title="切换明暗主题" data-en-title="Switch theme" aria-label="切换明暗主题" data-en-aria-label="Switch theme"><i data-icon="moon"></i></button>
@@ -74,7 +75,7 @@
     <p data-en="Choose a commit to see its files, then a file to see its diff. For a merge, the first parent is the default. Switch parents to see what came from the other side.">点提交看文件，再点文件看差异。合并提交默认和第一位父提交比较，切换父提交可以看到另一侧合入的内容。</p>
     <p data-en="Use the button next to Search to compare the current branch with the merge base or the other branch tip. Search loaded commits by date (2026-06-12), author, subject or ID. Filter results by file or folder.">点放大镜左侧的对比按钮，可以看从共同祖先到当前分支的累计文件变化，也可以直接比较两个分支的最新版本。搜索支持日期（如 2026-06-12）、作者、标题和提交 ID，还能按项目内路径过滤。筛选只在已载入的历史中显示匹配项。</p>
     <h3 data-en="Local and read-only">仅在本机读取</h3>
-    <p data-en="Git Grove watches for local commits and branch changes while visible. Remote branches reflect your last fetch. Git Grove never fetches, pushes or modifies the repository.">自动监听本地提交和分支变化，页面隐藏时暂停。远端分支表示本机最近一次同步的记录。看板不会自动拉取、推送或修改仓库。只展示已提交的改动。</p>
+    <p data-en="The graph follows local commits and origin/main while visible. Background fetch is off by default. Enable it for this repository to check origin main every 2 minutes while viewing. It updates remote-tracking refs only; your files, index and local branches stay unchanged. No pull, merge or push.">图中自动跟随本地提交和 origin/main。后台 fetch 默认关闭；可为此仓库开启，查看时每 2 分钟获取 origin 主线。它只更新远端跟踪记录，文件、暂存区和本地分支保持不变，不会 pull、合并或推送。</p>
     <p data-en="Open the project menu to add a local Git repository or switch worktrees.">点击左上角的项目名，添加本地 Git 仓库或切换工作区。</p>
     <h3 data-en="Keyboard shortcuts">快捷键</h3>
     <dl><dt data-en="Switch project">切换项目</dt><dd>⌘ K</dd><dt data-en="Search loaded commits">搜索已载入的提交</dt><dd>⌘ F</dd><dt data-en="Select a commit">上下选提交</dt><dd>↑ ↓</dd><dt data-en="Open first file">打开首个文件</dt><dd>Enter</dd><dt data-en="Switch files">切换文件</dt><dd>← →</dd><dt data-en="Close or go back">关闭弹窗或返回</dt><dd>Esc</dd></dl>

@@ -17,6 +17,45 @@ const ui={projects:[],repo:'',focused:false,contextPending:false,data:null,mode:
   view:[],layout:[],mainTips:new Map(),labels:new Map(),lookup:new Map(),page:0,request:0,picked:0,preview:0,
   choice:'',currentFile:0,openGroups:new Set(),paused:false,liveError:false,loading:false}
 const main=document.querySelector('main')
+let fetchSettings=null,fetchTimer,fetchRequest=0
+function resetFetchSettings(){
+ clearTimeout(fetchTimer);fetchRequest++;fetchSettings=null
+ $('backgroundFetch').disabled=true
+ $('backgroundFetch').setAttribute('aria-checked','false')
+ $('backgroundFetch').textContent=labelFor('后台 fetch：关','Background fetch: off')
+ $('fetchStatus').textContent='';$('mainStatus').textContent=''
+}
+async function refreshFetchSettings(enabled){
+ clearTimeout(fetchTimer)
+ if(!ui.repo)return
+ const request=++fetchRequest
+ $('backgroundFetch').disabled=true
+ try{
+  const settings=await api('fetchSettings',typeof enabled==='boolean'?{enabled}:{})
+  if(request!==fetchRequest)return
+  fetchSettings=settings
+  $('backgroundFetch').disabled=!settings.available
+  $('backgroundFetch').setAttribute('aria-checked',String(settings.enabled))
+  $('backgroundFetch').textContent=settings.enabled?labelFor('后台 fetch：开','Background fetch: on'):labelFor('后台 fetch：关','Background fetch: off')
+  $('backgroundFetch').title=labelFor('仅此仓库；查看时每 2 分钟获取 origin 主线，不合并、不切分支、不修改文件。','This repository only. Fetch origin main every 2 minutes while viewing; no merge, checkout or file changes.')
+  const messages={off:labelFor('关闭时只显示本机已有记录','Off: use locally available refs'),
+   'no-remote':labelFor('这个仓库没有 origin 远端','This repository has no origin remote'),
+   'remote-changed':labelFor('远端地址已改变，请重新开启','Remote changed; enable again to allow fetching'),
+   fetching:labelFor('正在获取远端主线…','Fetching remote main…'),
+   error:labelFor('获取失败，将自动重试；本地历史仍可查看','Fetch failed; will retry. Local history remains available.')}
+  $('fetchStatus').textContent=messages[settings.state]||(settings.lastFetched?
+    labelFor('上次获取 ','Last fetched ')+new Date(settings.lastFetched).toLocaleTimeString():labelFor('查看时每 2 分钟检查远端','Check remote every 2 minutes while viewing'))
+ }catch{
+  if(request!==fetchRequest)return
+  $('backgroundFetch').disabled=false
+  $('fetchStatus').textContent=labelFor('无法读取获取设置，点击重试','Cannot read fetch settings; click to retry')
+ }finally{
+  if(request===fetchRequest&&fetchSettings?.enabled&&!document.hidden&&!window.groveHidden)
+   fetchTimer=setTimeout(()=>refreshFetchSettings(),enabled===true?1000:fetchSettings.state==='fetching'?2000:15000)
+ }
+}
+window.refreshFetchSettings=refreshFetchSettings
+$('backgroundFetch').onclick=()=>refreshFetchSettings(fetchSettings?!fetchSettings.enabled:undefined)
 const narrow=matchMedia('(max-width: 870px)')
 const mac=/Mac|iPhone|iPad/.test(navigator.platform)
 const key=mac?'⌘':'Ctrl'
@@ -162,6 +201,7 @@ function renderTabs(){
  $('common').title=d.common?labelFor('查看共同祖先 ','View merge base ')+short(d.common):labelFor('当前可用历史没有共同祖先','No common ancestor in the available history')
  const lr=!remote(d.left.ref)&&remote(d.base.ref),both=d.base.id && d.left.ref!==d.base.ref
  const tracking=lr && (d.left.upstream===d.base.ref||'origin/'+name(d.left.ref)===name(d.base.ref))
+ $('mainStatus').textContent=tracking&&d.behind?labelFor('本地分支落后远端 '+fmt(d.behind)+' 条提交','Local branch is '+fmt(d.behind)+' commits behind remote'):''
  const tabs=[['both',d.base.id?labelFor('对比历史','Both'):labelFor('当前分支','Branch'),null,
    d.base.id?labelFor('当前两条分支及其全部祖先','Both branches and their ancestors'):labelFor('仅查看此分支的提交','Show this branch and its ancestors')]]
  if(both){
@@ -405,6 +445,7 @@ async function refresh(force=false,append=false,verify=false){
  }
 }
 function resetProject(){
+ resetFetchSettings()
  liveHistory.stop()
  cancelRead()
  window.grovePreview?.unpin()
@@ -439,6 +480,7 @@ function chooseProject(id,{focused=false,branch='',workspace=''}={}){
  $('rows').innerHTML=blank(labelFor('正在读取提交历史…','Loading commit history…'),'refresh')
  $('loaded').textContent=labelFor('正在读取…','Loading…')
  liveHistory.select()
+ refreshFetchSettings()
 }
 async function initialize(){
  try{

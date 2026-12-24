@@ -37,7 +37,9 @@ Blue marks the branch you are following. Orange marks `main` and its remote coun
 
 If a tip is offscreen or behind a preview, hover over its label at the bottom to read the commit. Click to locate it in the graph or open its details if it lies outside the selected branch’s history. Your branch stays in view.
 
-If the repository has no `main`, Git Grove uses the locally recorded default branch, `master` or the sole tracked upstream under its actual name. Remote labels reflect the last local fetch.
+The followed graph also includes locally recorded `origin/main`, or `origin/master` when there is no `origin/main`. This exposes merges from other workspaces even when the selected local branch has not moved. Other main markers use the locally recorded default branch, `master` or sole tracked upstream under its actual name. Remote labels reflect the last local fetch.
+
+Background fetch is off by default. More actions contains a per-repository switch; linked worktrees share it. While the repository is being viewed, enabling it fetches only the origin main branch every two minutes, without merging or changing files, the index or local branches. A changed remote URL requires enabling again. Failures retain local history and retry with increasing delays.
 
 ## Link a branch yourself
 
@@ -93,3 +95,5 @@ The desktop process resolves recognized window titles and local metadata on this
 For a recognized Codex chat in a trusted project, a read-only SQLite query requests only the `cwd` field from up to 12 recent `commandExecution` entries within the latest 128 positions in that chat’s local index. It compares creation timestamps when available. The query returns no commands, outputs or messages. The entry format and database are optional. When the chat changes or following stops, Git Grove stops tracking the previous selection.
 
 Git Grove stores linked project identifiers and branch names in `follow.json`. The temporary `bridge.json` is separate from the main service's `connection.json`. Keep both private. On Mac the app uses `~/Library/Application Support/Git Grove`. A standalone plugin service uses `~/.git-grove`. Windows and Linux use the app data directory under `projects`.
+
+`fetch-settings.json` stores opt-in state keyed by a digest of the common Git directory, bound to a digest of the origin URL. It does not store remote credentials. Enabling fetch connects to the configured origin using existing Git credentials; Git Grove does not collect or request those credentials.

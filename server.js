@@ -6,7 +6,12 @@ const {promisify}=require('node:util')
 const exec=promisify(require('node:child_process').execFile)
 const home=require('node:os').homedir()
 const config={folder:path.join(home,'.git-grove'),roots:['Projects','Code','Dev','Developer','Source','Work','Repos','workspace','GitHub','source/repos','go/src'],manualOnly:false,preferred:'',picker:null}
-function configure(options){Object.assign(config,options)}
+let fetcher
+function backgroundFetch(){return fetcher||(fetcher=require('./fetch').createFetcher({folder:config.folder}))}
+function configure(options){
+  if(options.folder&&options.folder!==config.folder){fetcher?.close();fetcher=null}
+  Object.assign(config,options)
+}
 function extra(){return path.join(config.folder,'projects.json')}
 const {git,metadata,ensure,UserError,resolvePath,digest,history,details,fileDiff}=require('./git')
 const host='127.0.0.1'
@@ -271,6 +276,7 @@ async function act(q,signal){
     }
   }
   const dir=await projectDir(q.repo)
+  if(q.op==='fetchSettings')return Object.hasOwn(q,'enabled')?backgroundFetch().set(dir,q.enabled):backgroundFetch().status(dir)
   if(q.op==='project')return {project:projectInfo(q.repo)}
   if(q.op==='path')return require('./git').byPath(dir,q)
   if(q.op==='history')return history(dir,q,signal)
@@ -344,7 +350,11 @@ const server=http.createServer(async(req,res)=>{
     req.setEncoding('utf8')
     for await(const chunk of req){body+=chunk;if(body.length>24576)return json(413,{error:'请求过长。'})}
     const q=JSON.parse(body)
-    if(q?.op==='watch')return require('./watch').watch(await projectDir(q.repo),res,q.ref)
+    if(q?.op==='watch'){
+      const dir=await projectDir(q.repo)
+      await backgroundFetch().subscribe(dir,res)
+      return require('./watch').watch(dir,res,q.ref)
+    }
     const controller=new AbortController()
     res.once('close',()=>{if(!res.writableEnded)controller.abort()})
     if(res.destroyed)return
@@ -356,6 +366,7 @@ const server=http.createServer(async(req,res)=>{
   }
 })
 server.headersTimeout=6000
+server.on('close',()=>fetcher?.close())
 server.requestTimeout=15000
 function errorText(e){return e instanceof UserError?e.message:e.killed?'读取超时，请缩小分支范围后再试。':
       e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'单次结果过大，请切换到较小的分支范围。':

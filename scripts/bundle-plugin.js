@@ -6,7 +6,7 @@ const meta=path.join(root,'.agents','plugins')
 fs.mkdirSync(meta,{recursive:true})
 const marketplace={name:'git-grove-local',interface:{displayName:'Git Grove'},plugins:[{name:'git-grove',source:{source:'local',path:'./plugins/git-grove'},policy:{installation:'AVAILABLE',authentication:'ON_INSTALL'},category:'Developer Tools'}]}
 fs.writeFileSync(path.join(meta,'marketplace.json'),JSON.stringify(marketplace,null,2)+'\n')
-for(const file of ['.codex-plugin/plugin.json','skills/git-grove/SKILL.md','scripts/open.js','scripts/rail-host.js','server.js','watch.js','agent-sources.js','follow.js','quick.js','git.js','native/Attach.swift','web/index.html','web/app.js','web/graph.js','web/grove.svg','web/style.css','web/rail.js','web/hover.js','web/follow.js','web/rail.css','LICENSE']){
+for(const file of ['.codex-plugin/plugin.json','skills/git-grove/SKILL.md','scripts/open.js','scripts/rail-host.js','server.js','watch.js','fetch.js','agent-sources.js','follow.js','quick.js','git.js','native/Attach.swift','web/index.html','web/app.js','web/graph.js','web/grove.svg','web/style.css','web/rail.js','web/hover.js','web/follow.js','web/rail.css','LICENSE']){
  const to=path.join(dst,file)
  fs.mkdirSync(path.dirname(to),{recursive:true})
  fs.copyFileSync(path.resolve(file),to)

@@ -82,7 +82,8 @@ Use the branch name at the bottom to compare two branches. Search by author, sub
 
 - **Committed work.** Git Grove shows commits. Unsaved edits, working-tree changes and deployment status are outside the graph.
 - **Branch membership.** “Included” means the commit is an ancestor of the branch tip. A squash, rebase or cherry-pick may carry the same code under a different ID.
-- **Last known remote state.** `origin/main` reflects your last fetch. Git Grove never fetches, stages, commits, merges or pushes. Branch counts show commits unique to each side.
+- **Remote main stays visible.** The followed graph includes the conversation branch and `origin/main` (or `origin/master`). Merges from other workspaces appear when that remote-tracking ref updates, without moving local `main`. Branch counts show commits unique to each side.
+- **Optional background fetch.** Off by default, with a per-repository switch in More actions. While viewing an enabled repository, Git Grove fetches only the origin main branch every two minutes. It preserves working files, the index, local branches, tags and `FETCH_HEAD`; it never pulls, stages, commits, merges or pushes. Authentication failures retain the current history and retry with a delay. Changing the origin URL requires enabling again. With fetch off, remote refs reflect the last local fetch by your existing tools.
 - **Attribution.** Names come from Git authors and co-author trailers. Git history alone cannot identify which agent performed a task.
 
 ## Privacy and compatibility
