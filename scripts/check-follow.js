@@ -63,6 +63,13 @@ async function run(){
     await ready('feature/streak')
     assert.equal(await page.evaluate(()=>ui.data.base.id),'')
     const previous=await first()
+    // An unlinked manual comparison lasts until the next activation.
+    await page.evaluate(()=>switchRefs('refs/heads/main','refs/heads/feature/streak'))
+    await ready('main')
+    await send(a)
+    await page.waitForFunction(()=>!ui.loading&&ui.data)
+    assert.equal(await page.evaluate(()=>ui.data.left.ref),a.branch)
+    assert.equal(await first(),previous)
     // A tool can be working in a linked checkout under a different folder
     // name. Show the original chat workspace without renaming the checkout.
     await send({...a,workspace:'Parent project'})

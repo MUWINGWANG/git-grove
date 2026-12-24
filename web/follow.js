@@ -74,7 +74,8 @@ function installFollow(native,cancelSwitch){
    current=value
    update()
    const key=JSON.stringify([value.enabled,value.scope,value.project?.id,value.workspace,value.branch,value.reason,value.bound])
-   if(key===signature)return
+   const following=ui.followed&&ui.focused&&ui.repo===value.project?.id&&ui.left===(value.branch||'')
+   if(key===signature&&(!value.project||following))return
    signature=key
    if(!value.enabled){
      if(ui.contextPending){ui.contextPending=false;initialize()}

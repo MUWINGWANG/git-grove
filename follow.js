@@ -164,9 +164,12 @@ function createFollower({folder,emit,project,lookup,projects,watch=true}){
     // An editor focus event can precede the next native window sample.
     if(pendingEditor?.event.source===next.app&&Date.now()-pendingEditor.at<900)signal=pendingEditor.event
     pendingEditor=undefined
+    // The user may have inspected a different branch manually before
+    // leaving the agent. Reassert this chat once on foreground return.
+    const resumed=!active
     frame=next
     active=true
-    return refresh(force)
+    return refresh(force||resumed)
   }
   function report(event){
     if(!enabled||closed)return

@@ -314,6 +314,23 @@ test('Codex refreshes the same visible chat on a branch-only WAL edit and ignore
   assert.equal(f.git('branch','--show-current'),'feature/streak')
 })
 
+test('returning to the same chat reasserts its selection without resending on every sample',async t=>{
+  const {folder,host,lookup}=setup(t)
+  const events=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,watch:false,emit:v=>events.push(v)})
+  t.after(()=>tracker.close())
+  await tracker.focus(host)
+  await tracker.focus(host)
+  await tracker.refresh()
+  assert.equal(events.length,1)
+  await tracker.focus(null)
+  await tracker.focus(host)
+  assert.equal(events.length,2)
+  assert.deepEqual(events[0],events[1])
+  await tracker.focus(host)
+  assert.equal(events.length,2)
+})
+
 test('a saved worktree of the original project keeps the workspace name after repeated commands',async t=>{
   const {home,folder,dir,second,lookup,host}=setup(t)
   const idx=executionIndex(home)
