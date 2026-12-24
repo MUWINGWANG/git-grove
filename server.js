@@ -246,6 +246,7 @@ async function projectDir(repo){
 }
 async function act(q,signal){
   ensure(q && typeof q==='object')
+  if(q.op==='runtime')return {apiVersion:2}
   if(q.op==='followStatus'&&config.followStatus)return config.followStatus()
   if(q.op==='projects')return {projects:await projects()}
   if(q.op==='add'||q.op==='focus'){

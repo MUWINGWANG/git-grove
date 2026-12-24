@@ -12,3 +12,5 @@ If the result says the companion was focused, tell the user the project is now s
 If the companion cannot start, report the specific error. Do not install software, enable startup or alter a Git repository without a separate request. Never stage, commit, checkout, fetch, push or alter branches to render the view.
 
 The graph includes the followed branch and locally recorded origin/main (origin/master when applicable). Background fetch is off by default. The user may explicitly enable its per-repository switch in More actions; while viewing, it fetches only that remote main branch every two minutes without changing working files, the index or local branches. Do not enable it merely to open the viewer. Authentication failures leave the existing graph available. A changed origin URL requires renewed opt-in.
+
+If the launcher reports that the running companion needs an update, explain that the old companion must be quit before the new plugin can start. Do not terminate it automatically. Installing a new plugin does not replace an already running desktop app.
