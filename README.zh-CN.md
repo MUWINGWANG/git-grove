@@ -6,13 +6,17 @@
 
 > Mac 版仅有临时签名，未通过 Apple 公证。Windows 安装包未签名。系统可能拦截安装或启动。
 
-**AI 说「改好了」。每次提交到底改了什么？**
+Git Grove 把**只读的 Git 提交图**放在编程助手旁边。侧栏可吸附在 Agent 窗口的左侧或右侧，高度随窗口调整。平时只占一条窄边，鼠标悬停就能展开。
 
-Git Grove 把只读的 Git 提交图放在对话旁边。鼠标指到圆点就能看这次提交的说明，点击后能核对具体文件和每一行改动。切换到能识别的另一段对话，侧栏会跟着切换分支或工作树，你原来检出的分支保持不动。
+## 核心功能
+
+- **每次提交具体改了什么？** 一个圆点代表一次提交。悬停看摘要，点开看改动了哪些文件、哪些行。看完差异回来，原来的提交仍然选中。
+- **各项任务进展到哪一步了？** 切换 Agent 窗口或对话时，只要能匹配到对应的分支或工作树，侧栏就会显示它的最新提交。你当前检出的分支保持不变。
+- **这次提交合入 `main` 了吗？** 选中提交，分别查看本地 `main` 和 `origin/main` 是否包含它。云朵标记显示上次拉取时记录的 `origin/main` 位置。
 
 [![一个浇水计数需求拆成三次提交。切换到植物搜索对话，右侧换到对应分支，再多出一次提交。](docs/git-grove.gif)](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4)
 
-[观看 30 秒演示](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4) · [查看海报](docs/git-grove.png) · [接入说明](docs/agents.md)
+[观看 30 秒演示](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4) · [查看海报](docs/git-grove.png) · [接入说明](docs/agents.md) · [反馈问题或建议](https://github.com/MUWINGWANG/git-grove/issues/new)
 
 ### 谁会用到它
 

@@ -6,13 +6,17 @@
 
 > The Mac app has an ad hoc signature and is not notarized. The Windows installer is unsigned. Your system may block installation or launch.
 
-**Your agent says “done.” What changed in each commit?**
+Git Grove keeps a **read-only commit graph** beside your coding agent. It docks on either side of the window, matches its height, and expands from a narrow strip on hover.
 
-Git Grove puts a read-only Git history beside the conversation. Hover over a dot to read one commit. Click to see the files and the exact lines that changed. Switch to another recognized chat and the sidebar follows its branch or worktree, leaving your checkout alone.
+## Features
+
+- **What changed in each commit?** Hover over a dot for a summary. Click through to the changed files and line-by-line diffs without losing your place in the graph.
+- **How far along is each task?** Switch between agent windows or chats. When Git Grove recognizes a conversation, it shows the latest commits on its branch or worktree without changing your checkout.
+- **Did this commit make it into `main`?** Select a commit to see whether local `main` and `origin/main` each contain it. The cloud marks the position of `origin/main` at your last fetch.
 
 [![One watering request becomes three commits. A second conversation switches the graph to plant search, where another commit lands.](docs/git-grove.gif)](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4)
 
-[Watch the 30-second demo](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4) · [View the poster](docs/git-grove.png) · [Set up your agent](docs/agents.md)
+[Watch the 30-second demo](https://github.com/MUWINGWANG/git-grove/releases/download/v1.3.0/Git-Grove-Agent.mp4) · [View the poster](docs/git-grove.png) · [Set up your agent](docs/agents.md) · [Open an issue](https://github.com/MUWINGWANG/git-grove/issues/new)
 
 ## Who it’s for
 
