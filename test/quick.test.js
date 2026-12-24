@@ -92,3 +92,29 @@ test('cold chat opens overlap refs and graph reads without trusting mismatched t
   assert.equal(b.left.id,f.git('rev-parse','main~1'))
   assert.equal(b.commits[0].id,b.left.id)
 })
+
+test('a warm chat sees main and its remote on the first read after a ref-only update',async t=>{
+  const f=demo('en')
+  t.after(f.clean)
+  const current={focused:true,quick:true,left:'refs/heads/feature/streak'}
+  const local='refs/heads/main',remote='refs/remotes/origin/main'
+  const tip=f.git('rev-parse','HEAD'),parent=f.git('rev-parse','HEAD~1')
+  const first=await history(f.dir,current)
+  let version=first.version
+  for(const [ref,id,returning] of [[remote,parent,true],[local,parent,false],[remote,'',false],
+      [remote,tip,true],[local,tip,true],[remote,parent,false]]){
+    if(id)f.git('update-ref',ref,id)
+    else f.git('update-ref','-d',ref)
+    const page=await history(f.dir,returning?current:{...current,known:version,incremental:true})
+    assert.ok(!page.unchanged,'the selected branch stayed put, but another visible pointer moved')
+    assert.notEqual(page.version,version)
+    assert.equal(page.branches.find(r=>r.ref===ref)?.id||'',id)
+    assert.equal(page.left.id,tip)
+    assert.deepEqual(page.commits,first.commits)
+    version=page.version
+    calls=0
+    const again=await history(f.dir,{...current,known:version})
+    assert.equal(again.unchanged,true)
+    assert.equal(calls,0,'steady-state reads still avoid a Git process')
+  }
+})

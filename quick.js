@@ -10,12 +10,19 @@ const store=new Map()
 const oid=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 const key=(dir,q)=>JSON.stringify([dir,q.left||'HEAD'])
 const now=()=>Date.now()
-function remember(dir,q,limits,page){
-  if(!q.focused||q.all||q.offset||!page.commits?.length||!page.left.id||
+// The selected tip is read separately so its new loose child can still
+// take the direct path. Other pointers can move while that tip is idle.
+const markerKey=(markers,ref)=>markers.filter(([name])=>name!==ref).map(([,value])=>value).join('|')
+function confirm(dir,q,{markers},version){
+  const saved=store.get(key(dir,q))
+  if(markers&&saved?.page.version===version)saved.markers=markerKey(markers,saved.page.left.ref)
+}
+function remember(dir,q,{limits,markers},page){
+  if(!markers||!q.focused||q.all||q.offset||!page.commits?.length||!page.left.id||
      page.commits[0].id!==page.left.id||limits!=='|'||page.branches.length+page.tags.length>2048||
      JSON.stringify(page).length>384*1024)return
   if(store.size>=12)store.delete(store.keys().next().value)
-  store.set(key(dir,q),{page,time:now()})
+  store.set(key(dir,q),{page,time:now(),markers:markerKey(markers,page.left.ref)})
 }
 async function read(root,relative,max){
   const base=await fs.promises.realpath(root)
@@ -56,11 +63,13 @@ async function looseChild(common,id,previous){
   if(!author||!Number.isSafeInteger(+author[2])||!subject||next||subject!==subject.trim())return
   return {id,parents:[previous],a:author[1],t:+author[2],s:subject}
 }
-async function fastPage(dir,q,{common,worktree},limits){
+async function fastPage(dir,q,{common,worktree},state){
+  const {limits,markers}=state
   if(limits!=='|'||q.offset||q.all||q.base||!q.focused)return
   const saved=store.get(key(dir,q))
   if(!saved||now()-saved.time>300000)return
   const old=saved.page,ref=old.left.ref
+  if(!markers||markerKey(markers,ref)!==saved.markers)return
   if(old.head.ref==='HEAD'||(q.known&&q.known!==old.version))return
   const [head,id,checkout]=await Promise.all([
     read(worktree,'HEAD',2048),tip(common,ref),ref===old.head.ref?null:tip(common,old.head.ref)
@@ -73,8 +82,8 @@ async function fastPage(dir,q,{common,worktree},limits){
   const next={...old,head:update(old.head),left:update(old.left),branches:old.branches.map(update),
     version:createHash('sha256').update(old.version+id).digest('hex').slice(0,24),
     commits:[child,...old.commits.slice(0,127)],more:old.more||old.commits.length>=128}
-  remember(dir,q,limits,next)
+  remember(dir,q,state,next)
   return q.known&&q.incremental?{...next,commits:[child],prepend:old.left.id,provisional:true}:{...next,provisional:true}
 }
 function available(dir,q){return store.has(key(dir,q))}
-module.exports={fastPage,remember,available}
+module.exports={fastPage,remember,available,confirm}

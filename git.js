@@ -90,11 +90,19 @@ function statKey(s){return s?[s.dev,s.ino,s.mtimeMs,s.ctimeMs,s.size].join(':'):
 async function stamp(files){
   return (await Promise.all(files.map(stat))).map(statKey).join('|')
 }
-// Fetching more parents of a shallow clone can alter the graph without
-// moving any refs. Include the boundary file in every version comparison.
-async function boundary(dir,roots){
+// Shallow boundaries affect ancestry. Main pointers affect labels only:
+// a move should refresh the ref snapshot, never force a second log walk.
+// Sample these paths alongside the other boundary files, without a Git
+// process or a recursive directory scan on warm chat switches.
+const mainFiles=['refs/heads/main','refs/remotes/origin/main','refs/heads/master',
+  'refs/remotes/origin/master','refs/remotes/origin/HEAD','packed-refs']
+async function cacheState(dir,focused,roots){
   const {common}=roots||await metadata(dir)
-  return stamp([path.join(common,'shallow'),path.join(common,'info','grafts')])
+  const [limits,markers]=await Promise.all([
+    stamp([path.join(common,'shallow'),path.join(common,'info','grafts')]),
+    focused?Promise.all(mainFiles.map(async ref=>[ref,statKey(await stat(path.join(common,ref)))])).catch(()=>null):null
+  ])
+  return {limits,markers}
 }
 const isID=s=>typeof s==='string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s)
 async function optional(dir,args){
@@ -224,8 +232,8 @@ function history(dir,q,signal){
 async function readHistory(dir,q){
   if(q.quick===true&&q.focused===true&&!q.offset&&!q.all&&require('./quick').available(dir,q)){
     const roots=await metadata(dir)
-    const limits=await boundary(dir,roots)
-    const preview=await require('./quick').fastPage(dir,q,roots,limits).catch(()=>null)
+    const state=await cacheState(dir,true,roots)
+    const preview=await require('./quick').fastPage(dir,q,roots,state).catch(()=>null)
     reads.getStore()?.throwIfAborted()
     if(preview)return preview
   }
@@ -238,7 +246,8 @@ async function readHistory(dir,q){
     (target==='HEAD'||normalizeBranch(target)===target)
   const early=cold&&git(dir,[...logArgs,'--topo-order','--max-count='+(firstBatch+1),
     '--end-of-options',target,'--']).catch(error=>({error}))
-  const [{branches,tags,sym,head,tip,signature},limits]=await Promise.all([refsFor(dir,focused),boundary(dir)])
+  const [{branches,tags,sym,head,tip,signature},state]=await Promise.all([refsFor(dir,focused),cacheState(dir,focused)])
+  const {limits}=state
   const keys=branches.map(x=>x.ref)
   const requested=q.left&&q.left!=='HEAD'
   const exact=requested&&branches.find(x=>x.ref===q.left)
@@ -249,7 +258,10 @@ async function readHistory(dir,q){
   const base=(!focused&&(branches.find(x=>x.ref===q.base)||branches.find(x=>x.ref===def)))||{ref:'',id:''}
   const all=q.all===true
   const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits,focused]))
-  if(version===q.known)return {version,unchanged:true}
+  if(version===q.known){
+    if(focused)require('./quick').confirm(dir,q,state,version)
+    return {version,unchanged:true}
+  }
   const out={version,left,base,all,head,branches,tags,defaultRef:sym,ahead:0,behind:0,common:'',commits:[],more:false}
   if(!left.id)return missing?{...out,missing}:out
   const offset=Number.isSafeInteger(q.offset)&&q.offset>0&&q.offset<=2147483647?q.offset:0
@@ -259,7 +271,7 @@ async function readHistory(dir,q){
   const saved=pageKey&&firstPages.get(pageKey)
   if(saved){
     const page={...out,...saved}
-    require('./quick').remember(dir,q,limits,page)
+    require('./quick').remember(dir,q,state,page)
     return page
   }
   const prev=q.incremental===true&&q.known&&cursors.get(q.known)
@@ -283,7 +295,7 @@ async function readHistory(dir,q){
   if(pageKey&&raw.length<=192*1024){
     if(firstPages.size>=12)firstPages.delete(firstPages.keys().next().value)
     firstPages.set(pageKey,{commits:out.commits,more:out.more})
-    require('./quick').remember(dir,q,limits,out)
+    require('./quick').remember(dir,q,state,out)
   }
   if(base.id===left.id)out.common=left.id
   else if(base.id){
