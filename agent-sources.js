@@ -64,7 +64,7 @@ const chat=(source,id,cwd,branch='')=>({
 })
 // A chat can run in a linked worktree or another project while Codex
 // retains its original cwd. Request only structured cwd fields for this
-// thread. The caller checks them against saved projects and Git metadata.
+// thread. The caller validates the checkout and enforces host discovery rules.
 function executionFolders(file,id,created){
   const rows=readDB(file,db=>{
     const table=db.prepare("SELECT type FROM sqlite_schema WHERE name='thread_items'").get()
@@ -120,7 +120,24 @@ function codexThread(dir,frame,files){
     }
     const ids=labeledThread(dir,candidates)
     if(ids.length>10)return [{},{}]
-    return ids.flatMap(id=>db.prepare(sql+'id=? LIMIT 1').all(id))
+    if(ids.length)return ids.flatMap(id=>db.prepare(sql+'id=? LIMIT 1').all(id))
+    if(!columns.has('title'))return
+    // Unnamed desktop chats may have only a title. Compare inside SQLite
+    // so the original title never leaves the index. Codex caps the display
+    // at 60 characters, then keeps the first and last 20 in a narrow title.
+    const unnamed=columns.has('name')?"(name IS NULL OR name='') AND ":''
+    for(const label of candidates){
+      const chars=Array.from(label)
+      let match='title=?'
+      const args=[label]
+      if(chars.length===41&&chars[20]==='…'){
+        match+=' OR (length(title)>41 AND substr(title,1,20)=? AND '+
+          "(CASE WHEN length(title)>60 THEN substr(title,41,19)||'…' ELSE substr(title,-20) END)=?)"
+        args.push(chars.slice(0,20).join(''),chars.slice(21).join(''))
+      }
+      const result=db.prepare(sql+unnamed+'('+match+') LIMIT 2').all(...args)
+      if(result.length)return result
+    }
   })
   if(rows?.length>1)return {reason:'ambiguous'}
   if(rows?.length!==1)return
