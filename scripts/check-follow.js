@@ -5,7 +5,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const {chromium}=require('playwright-core')
 const {demo}=require('./fixture')
-const {configure,start,server}=require('../server')
+const {configure,start,server,agentProject}=require('../server')
 const {digest}=require('../git')
 const f=demo('en')
 fs.writeFileSync(path.join(f.root,'projects.json'),JSON.stringify([f.dir]))
@@ -58,6 +58,11 @@ async function run(){
     const ctx=(chat,branch)=>({enabled:true,source:'codex',scope:digest(chat),project,branch:'refs/heads/'+branch,kind:'chat'})
     const send=m=>page.evaluate(context=>window.fromHost({context}),m)
     const ready=branch=>page.waitForFunction(ref=>ui.data?.left.ref===ref&&!ui.loading,'refs/heads/'+branch)
+    const resizeList=async width=>{
+      await page.setViewportSize({width,height:600})
+      // The timeline redraws from ResizeObserver after the viewport event.
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
+    }
     const a=ctx('one','feature/streak'),b=ctx('two','main')
     await send(a)
     await ready('feature/streak')
@@ -122,7 +127,7 @@ async function run(){
     assert.equal(await current.locator('[data-node]').count(),1)
     assert.equal(await current.locator('.rail-tag.head').innerText(),'main')
     for(const width of [195,160,209]){
-      await page.setViewportSize({width,height:600})
+      await resizeList(width)
       await cloud(current.locator('.rail-tag.base'))
       assert.ok(await current.locator('.rail-tag.head>span').evaluate(el=>el.clientWidth>=el.scrollWidth))
     }
@@ -143,7 +148,7 @@ async function run(){
     assert.equal(await page.locator('#git-row-0 .rail-tag').count(),2)
     assert.equal(await page.locator('#git-row-0 .rail-tag.base').innerText(),'main')
     assert.equal(await page.locator('#git-row-0 .rail-tag.head').innerText(),'feature/streak')
-    await page.setViewportSize({width:96,height:600})
+    await resizeList(96)
     assert.ok(await page.locator('#git-row-0 .rail-tag.base').evaluate(el=>{
       const text=el.lastElementChild
       return text.clientWidth>=text.scrollWidth&&text.clientWidth>0
@@ -323,6 +328,37 @@ async function run(){
     const hidden=f.commit('Written while hidden')
     await page.evaluate(()=>window.railActive(true))
     await page.waitForFunction(id=>ui.data?.left.id===id&&!ui.loading,hidden)
+    // A single foreground chat can move to an unsaved repo, change branch
+    // at the very same commit without a host message, then return.
+    const other=path.join(f.root,'second-project')
+    f.git('init','-q','--template=','-b','atlas',other)
+    const git=(...args)=>f.git('-C',other,...args)
+    const credit='Co-authored-by: Codex <codex@openai.com>'
+    git('commit','-q','--allow-empty','-m','Second project','-m',credit)
+    assert.equal(git('log','-1','--format=%B'),'Second project\n\n'+credit)
+    const follow=async cwd=>{
+      configure({manualOnly:false})
+      try{
+        const selected=await agentProject({cwd:f.dir,executionFolders:()=>[cwd]})
+        assert.ok(selected.useHead)
+        await send({...a,project:selected.project,branch:''})
+      }finally{configure({manualOnly:true})}
+    }
+    const check=async (dir,branch,head)=>{
+      await ready(branch)
+      assert.equal(await page.locator('#repoName').textContent(),path.basename(dir))
+      assert.equal(await page.locator('#branchBar span').textContent(),branch)
+      assert.equal(await page.locator('#git-row-0 [data-node]').getAttribute('data-node'),head)
+    }
+    await follow(other)
+    const secondHead=git('rev-parse','HEAD')
+    await check(other,'atlas',secondHead)
+    git('switch','-q','-c','atlas-next')
+    await check(other,'atlas-next',secondHead)
+    await follow(f.dir)
+    await check(f.dir,'feature/streak',hidden)
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.root,'projects.json'),'utf8')),[f.dir])
+    console.log('PASS · automatic cross-project follow, live branch switch and return')
     assert.deepEqual(errors,[])
     console.log('PASS · same project, different chats, rapid switching, stalled reads, burst coalescing, resume, quiet retry, binding, float and stationary hover through verification')
   }finally{await browser.close()}
