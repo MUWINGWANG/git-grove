@@ -1,0 +1,36 @@
+'use strict'
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {demo}=require('../scripts/fixture')
+const {history}=require('../git')
+
+test('a followed branch includes remote main and invalidates a warm graph when only remote main moves',async t=>{
+  const f=demo('en');t.after(f.clean)
+  const q={focused:true,trackMain:true,quick:true,left:'refs/heads/main'}
+  const before=f.git('rev-parse','HEAD'),local=f.git('rev-parse','main')
+  const first=await history(f.dir,q)
+  assert.equal(first.left.id,local)
+  assert.equal(first.base.ref,'refs/remotes/origin/main')
+  assert.deepEqual(first.commits.map(c=>c.id),f.git('log','--topo-order','--format=%H','main','origin/main').split('\n'))
+  await history(f.dir,q)
+  const merged=f.git('commit-tree',f.git('rev-parse','HEAD^{tree}'),'-p',f.git('rev-parse','origin/main'),'-p',before,'-m','Merge work from another workspace')
+  f.git('update-ref','refs/remotes/origin/main',merged)
+  const next=await history(f.dir,{...q,known:first.version})
+  assert.notEqual(next.unchanged,true)
+  assert.equal(next.base.id,merged)
+  assert.ok(next.commits.some(c=>c.id===merged))
+  assert.ok(next.commits.some(c=>c.id===before),'second-parent history is visible')
+  assert.equal(f.git('rev-parse','HEAD'),before)
+  assert.equal(f.git('rev-parse','main'),local)
+  assert.equal(f.git('status','--porcelain'),'')
+})
+
+test('remote tracking does not leak into legacy pages or invent a missing remote main',async t=>{
+  const f=demo('en');t.after(f.clean)
+  await history(f.dir,{focused:true,trackMain:true,quick:true})
+  assert.equal((await history(f.dir,{focused:true,quick:true})).base.id,'')
+  f.git('update-ref','-d','refs/remotes/origin/main')
+  const d=await history(f.dir,{focused:true,trackMain:true,quick:true})
+  assert.equal(d.base.id,'')
+  assert.deepEqual(d.commits.map(c=>c.id),f.git('log','--topo-order','--format=%H','HEAD').split('\n'))
+})

@@ -99,7 +99,8 @@ function watchTip(dir,res,initial){
       // A remote update can move the cloud without touching HEAD. Check
       // only these shared files, deduplicating main when it is also active.
       const files=[...new Set([file,path.join(common,'refs/heads/main'),
-        path.join(common,'refs/remotes/origin/main'),path.join(common,'packed-refs')].filter(Boolean))]
+        path.join(common,'refs/remotes/origin/main'),path.join(common,'refs/heads/master'),
+        path.join(common,'refs/remotes/origin/master'),path.join(common,'packed-refs')].filter(Boolean))]
       const marks=await Promise.all(files.map(p=>stamp(p).catch(()=>'')))
       const next=headMark+'|'+marks.join('|')
       if(closed||res.destroyed)return

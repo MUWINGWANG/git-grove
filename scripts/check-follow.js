@@ -8,6 +8,12 @@ const {demo}=require('./fixture')
 const {configure,start,server,agentProject}=require('../server')
 const {digest}=require('../git')
 const f=demo('en')
+// The focused graph also walks origin/main. Keep its divergent tip
+// below the viewport so we can exercise both offscreen jump buttons.
+for(let i=0;i<26;i++){
+  f.save('viewport.txt',i+'\n')
+  f.commit('List position '+i)
+}
 fs.writeFileSync(path.join(f.root,'projects.json'),JSON.stringify([f.dir]))
 configure({folder:f.root,manualOnly:true})
 async function run(){
@@ -66,10 +72,9 @@ async function run(){
     const a=ctx('one','feature/streak'),b=ctx('two','main')
     await send(a)
     await ready('feature/streak')
-    assert.equal(await page.evaluate(()=>ui.data.base.id),'')
+    assert.equal(await page.evaluate(()=>ui.data.base.id),f.git('rev-parse','origin/main'))
     const previous=await first()
-    // Only the followed branch belongs to the graph. Both main refs here
-    // have diverged, so each gets a jump to its own real tip.
+    // The local main is outside the graph and the remote is below the fold.
     await page.evaluate(()=>window.railDock('free'))
     await page.setViewportSize({width:209,height:600})
     await page.evaluate(()=>window.railPreviewSide('right',0))
@@ -120,7 +125,7 @@ async function run(){
     await page.waitForFunction(()=>document.querySelectorAll('#mainRefs button').length===1)
     assert.deepEqual(await jumps(),[localMain])
     await cloud(page.locator('#mainRefs button'))
-    assert.equal(await page.locator('#rows [data-node="'+localMain+'"]').count(),0)
+    assert.ok(await page.evaluate(id=>ui.data.commits.some(c=>c.id===id),localMain))
     await send(b)
     await ready('main')
     const current=page.locator('#git-row-0')
@@ -159,9 +164,9 @@ async function run(){
     assert.equal(await page.locator('#git-row-1 .rail-tag.base').innerText(),'origin/main')
     f.git('update-ref',ref,parent)
     await page.waitForFunction(()=>ui.mainTips.get(ui.data.commits[1].id)?.refs.length===2)
-    await cloud(page.locator('#git-row-1 .rail-tag.base'))
+    await cloud(page.locator('#git-row-1 .rail-tag[data-ref="'+upstream+'"]'))
     assert.equal(await page.locator('#git-row-1 [data-node]').count(),1)
-    assert.equal(await page.locator('#git-row-1 .rail-tag').count(),1)
+    assert.deepEqual(await page.locator('#git-row-1 .rail-tag').allTextContents(),['origin/main','main'])
     // A tall inset preview must leave its anchor and the footer accessible.
     // If it hides the main row, expose that same tip until the row is visible.
     await page.setViewportSize({width:195,height:300})
@@ -272,6 +277,10 @@ async function run(){
     await ready('feature/streak')
     await page.setViewportSize({width:591,height:600})
     await page.evaluate(()=>window.railPreviewSide('right',382))
+    // A quick provisional append is valid only after the tracked main
+    // becomes an ancestor of the followed branch.
+    f.git('update-ref',upstream,parent)
+    await page.waitForFunction(id=>ui.data.base.id===id&&ui.data.common===id&&!ui.loading,parent)
     f.save('fresh.txt','First line\n')
     const newId=f.commit('A verified update','Sam','Keep the card open.')
     await page.waitForFunction(id=>ui.data?.left.id===id&&ui.data.provisional,newId)

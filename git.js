@@ -90,8 +90,7 @@ function statKey(s){return s?[s.dev,s.ino,s.mtimeMs,s.ctimeMs,s.size].join(':'):
 async function stamp(files){
   return (await Promise.all(files.map(stat))).map(statKey).join('|')
 }
-// Shallow boundaries affect ancestry. Main pointers affect labels only:
-// a move should refresh the ref snapshot, never force a second log walk.
+// Shallow boundaries and main pointers can change the displayed ancestry.
 // Sample these paths alongside the other boundary files, without a Git
 // process or a recursive directory scan on warm chat switches.
 const mainFiles=['refs/heads/main','refs/remotes/origin/main','refs/heads/master',
@@ -242,7 +241,7 @@ async function readHistory(dir,q){
   // walking its own branch. Only accept a walk that starts at the exact
   // ID from the independent refs snapshot, including during a checkout.
   const target=q.left||'HEAD'
-  const cold=focused&&q.quick===true&&!q.offset&&!q.known&&!require('./quick').available(dir,q)&&
+  const cold=focused&&q.trackMain!==true&&q.quick===true&&!q.offset&&!q.known&&!require('./quick').available(dir,q)&&
     (target==='HEAD'||normalizeBranch(target)===target)
   const early=cold&&git(dir,[...logArgs,'--topo-order','--max-count='+(firstBatch+1),
     '--end-of-options',target,'--']).catch(error=>({error}))
@@ -255,9 +254,11 @@ async function readHistory(dir,q){
   if(missing)ensure(typeof q.left==='string'&&q.left.length<=1024&&/^refs\/(heads|remotes)\//.test(q.left))
   const left=missing?{ref:q.left,id:''}:exact||(focused||head.id?head:branches[0])||head
   const def=focused?'':chooseBase(keys,left.ref,sym)
-  const base=(!focused&&(branches.find(x=>x.ref===q.base)||branches.find(x=>x.ref===def)))||{ref:'',id:''}
+  const tracked=focused&&q.trackMain===true&&
+    (branches.find(x=>x.ref==='refs/remotes/origin/main')||branches.find(x=>x.ref==='refs/remotes/origin/master'))
+  const base=(tracked?.ref!==left.ref&&tracked)||(!focused&&(branches.find(x=>x.ref===q.base)||branches.find(x=>x.ref===def)))||{ref:'',id:''}
   const all=q.all===true
-  const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits,focused]))
+  const version=digest(signature+JSON.stringify([left.ref,base.ref,all,limits,focused,q.trackMain===true]))
   if(version===q.known){
     if(focused)require('./quick').confirm(dir,q,state,version)
     return {version,unchanged:true}
@@ -268,7 +269,7 @@ async function readHistory(dir,q){
   if(offset && q.version!==version)return {reload:true}
   const pageKey=focused&&!offset&&JSON.stringify([dir,limits,left.id])
   const pageSize=pageKey?firstBatch:batch
-  const saved=pageKey&&firstPages.get(pageKey)
+  const saved=!base.id&&pageKey&&firstPages.get(pageKey)
   if(saved){
     const page={...out,...saved}
     require('./quick').remember(dir,q,state,page)
@@ -292,7 +293,7 @@ async function readHistory(dir,q){
   }
   Object.assign(out,parseLog(raw,pageSize))
   if(offset)return {version,commits:out.commits,more:out.more}
-  if(pageKey&&raw.length<=192*1024){
+  if(!base.id&&pageKey&&raw.length<=192*1024){
     if(firstPages.size>=12)firstPages.delete(firstPages.keys().next().value)
     firstPages.set(pageKey,{commits:out.commits,more:out.more})
     require('./quick').remember(dir,q,state,out)
@@ -310,6 +311,7 @@ async function readHistory(dir,q){
       out.common=common
     }
   }
+  if(focused&&base.id)require('./quick').remember(dir,q,state,out)
   return recordPage(out,dir,limits)
 }
 function filesFromRaw(data){

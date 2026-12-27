@@ -154,7 +154,7 @@ async function checkRapidHover(browser,url){
       await current
       return {calls,kept,changed:ui.repo===project.id,group:ui.projects.find(p=>p.id===project.id)?.group}
     })
-    assert.deepEqual(switched,{calls:['project','project'],kept:true,changed:true,group:''})
+    assert.deepEqual(switched,{calls:['project','fetchSettings','project','fetchSettings'],kept:true,changed:true,group:''})
     console.log('PASS · immediate preview, bounded requests, latest hover wins, hide and resume, fast project switching')
   }finally{await p.close()}
 }

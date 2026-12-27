@@ -8,7 +8,7 @@ const inflate=promisify(require('node:zlib').inflate)
 const {createHash}=require('node:crypto')
 const store=new Map()
 const oid=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
-const key=(dir,q)=>JSON.stringify([dir,q.left||'HEAD'])
+const key=(dir,q)=>JSON.stringify([dir,q.left||'HEAD',q.trackMain===true])
 const now=()=>Date.now()
 // The selected tip is read separately so its new loose child can still
 // take the direct path. Other pointers can move while that tip is idle.
@@ -19,7 +19,7 @@ function confirm(dir,q,{markers},version){
 }
 function remember(dir,q,{limits,markers},page){
   if(!markers||!q.focused||q.all||q.offset||!page.commits?.length||!page.left.id||
-     page.commits[0].id!==page.left.id||limits!=='|'||page.branches.length+page.tags.length>2048||
+     page.commits[0].id!==page.left.id||page.base.id&&page.common!==page.base.id||limits!=='|'||page.branches.length+page.tags.length>2048||
      JSON.stringify(page).length>384*1024)return
   if(store.size>=12)store.delete(store.keys().next().value)
   store.set(key(dir,q),{page,time:now(),markers:markerKey(markers,page.left.ref)})
@@ -81,6 +81,7 @@ async function fastPage(dir,q,{common,worktree},state){
   const update=r=>r.ref===ref?{...r,id}:r
   const next={...old,head:update(old.head),left:update(old.left),branches:old.branches.map(update),
     version:createHash('sha256').update(old.version+id).digest('hex').slice(0,24),
+    ahead:old.base.id?old.ahead+1:old.ahead,
     commits:[child,...old.commits.slice(0,127)],more:old.more||old.commits.length>=128}
   remember(dir,q,state,next)
   return q.known&&q.incremental?{...next,commits:[child],prepend:old.left.id,provisional:true}:{...next,provisional:true}

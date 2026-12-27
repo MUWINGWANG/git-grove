@@ -28,6 +28,8 @@ html[data-grove],html[data-grove] body{background:transparent}
 [data-grove=line] main{border-radius:0 0 18px 18px}
 [data-grove] :is(.identity,.divider,.top>.spacer,.heading,#handle,#common,#stamp,#loaded,#lift){display:none}
 [data-grove] .rail-counts{display:none}
+[data-grove] #fetchControl{max-width:none;padding:5px 0;border-bottom:1px solid var(--line)}
+[data-grove] #fetchControl button{width:100%}
 [data-grove] .panel{border:0;border-radius:0;box-shadow:none;background:transparent}
 [data-grove] .top{padding:0 4px 0 0;height:32px;gap:0;background:transparent;border:0}
 [data-grove] #sprig{width:24px;height:32px;flex:none;color:var(--dim);cursor:grab;touch-action:none}

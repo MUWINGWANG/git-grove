@@ -15,7 +15,7 @@ assert(/^\d+\.\d+\.\d+$/.test(version))
 fs.mkdirSync(path.dirname(staged), {recursive:true})
 fs.rmSync(staged, {recursive:true, force:true})
 fs.mkdirSync(path.join(core, 'web'), {recursive:true})
-for (const file of ['LICENSE', 'server.js', 'git.js', 'watch.js','agent-sources.js','follow.js','quick.js', 'web/index.html',
+for (const file of ['LICENSE', 'server.js', 'git.js', 'watch.js','fetch.js','agent-sources.js','follow.js','quick.js', 'web/index.html',
   'web/grove.svg', 'web/icon.png', 'web/app.js', 'web/style.css', 'web/graph.js',
   'web/rail.js', 'web/rail.css', 'web/hover.js','web/follow.js']) {
   fs.copyFileSync(path.join(root, file), path.join(core, file))

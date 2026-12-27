@@ -75,6 +75,7 @@
  $('repo').insertAdjacentHTML('beforebegin','<button id="sprig" aria-label="'+labelFor('拖动位置或选择吸附方式','Drag or choose docking')+'" title="'+labelFor('拖动换边，点按选择吸附方式','Drag to change sides, click to choose docking')+'" aria-controls="actions">'+brand+handle+'</button>')
  $('repo').insertAdjacentHTML('afterend','<div class="railTools"><button class="tool" id="railMenu" title="'+labelFor('更多操作','More actions')+'" aria-label="'+labelFor('更多操作','More actions')+'">'+dots+'</button><button class="tool" id="stick">'+pin+'</button><button class="tool" id="fold" title="'+labelFor('收成一条线','Collapse to graph')+'" aria-label="'+labelFor('收起','Collapse')+'">'+icon('forward')+'</button></div>')
  document.body.insertAdjacentHTML('beforeend','<div id="actions" hidden></div>')
+ $('actions').append($('fetchControl'))
  for(const id of ['live','refresh','browser','theme','help']){
    const b=$(id)
    $('actions').append(b)
@@ -207,6 +208,7 @@
    window.grovePreview.close()
    menu.hidden=!menu.hidden
    if(!menu.hidden)menu.scrollTop=0
+   if(!menu.hidden)window.refreshFetchSettings?.()
  }
  $('railMenu').onclick=toggleActions
  $('stick').onclick=()=>{pinned=!pinned;pinStyle()}

@@ -4,6 +4,16 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const home=os.homedir()
 const {spawn}=require('node:child_process')
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
+async function verifyCompanion(info,origin='http://127.0.0.1:17643'){
+  const r=await fetch(origin+'/api',{method:'POST',redirect:'error',
+    headers:{'Content-Type':'application/json',Origin:origin,'X-Grove':info.token},
+    body:JSON.stringify({op:'runtime'}),signal:AbortSignal.timeout(1500)})
+  const value=await r.json().catch(()=>null)
+  if(!r.ok||value?.apiVersion!==2){
+    const error=new Error('The running Git Grove needs an update. Quit the old companion, then open this plugin again. Your working tree has not been changed.')
+    error.code='GROVE_UPDATE_REQUIRED';throw error
+  }
+}
 async function connect(){
   const files=[...(process.platform==='darwin'?[path.join(home,'Library','Application Support','Git Grove')]:[]),path.join(home,'.git-grove')].map(p=>path.join(p,'connection.json'))
   async function find(){
@@ -12,8 +22,8 @@ async function connect(){
         const info=JSON.parse(fs.readFileSync(file,'utf8'))
         if(info.port!==17643||!/^[0-9a-f]{64}$/.test(info.token))continue
         const r=await fetch('http://127.0.0.1:17643/rail',{redirect:'error',signal:AbortSignal.timeout(800)})
-        if(r.ok&&(await r.text()).includes('<title>Git Grove'))return info
-      }catch{}
+        if(r.ok&&(await r.text()).includes('<title>Git Grove')){await verifyCompanion(info);return info}
+      }catch(e){if(e.code==='GROVE_UPDATE_REQUIRED')throw e}
     }
   }
   let info=await find()
@@ -45,4 +55,5 @@ async function open(){
   if(!r.ok||!/^[0-9a-f]{24}$/.test(result.id))throw Error('Could not open this project. Check Git Grove and the repository path.')
   console.log(attached?'Project selected. Look for Git Grove beside your agent.':origin+'/rail?repo='+result.id+'#'+token)
 }
-open().catch(e=>{console.error(e.message);process.exitCode=1})
+module.exports={verifyCompanion}
+if(require.main===module)open().catch(e=>{console.error(e.message);process.exitCode=1})
