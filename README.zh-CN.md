@@ -48,7 +48,7 @@ Git Grove 把**只读的 Git 提交图**放在编程助手旁边。侧栏可吸�
 
 | 客户端 | 可以跟随什么 |
 | --- | --- |
-| Codex 桌面版 | 按标题匹配对话，跟随它的分支或工作树。在另一个已添加的项目里连续执行两次命令后，跟随那个项目的当前分支 |
+| Codex 桌面版 | Mac 版按当前对话最近一条命令的工作目录，自动跟随所在仓库和实际分支，无需添加项目或绑定分支。Windows 和 Linux 版仍需先添加项目 |
 | Cursor | 可识别的当前对话，或当前本地工作区 |
 | Claude Code | 支持的终端中名称匹配的运行中会话，或发送提示词时由可选脚本报告的目录 |
 | VS Code、Windsurf、Trae、Antigravity、Zed | 当前工作区。兼容 VS Code 的编辑器可选装 [VSIX 扩展](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Editor.vsix) |

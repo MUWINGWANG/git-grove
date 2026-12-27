@@ -98,9 +98,10 @@ async function projects(){
   return await scan
 }
 // Native-only. A title is never treated as a file path or a Git argument.
-// Only follow known projects, their registered worktrees and configured roots.
+// A transient Codex match must not expand discovery for other sources.
 function known(dir){
-  if(active.has(digest(dir))||extras().includes(dir))return true
+  const item=active.get(digest(dir))
+  if((item&&!item.transient)||extras().includes(dir))return true
   return !config.manualOnly&&config.roots.some(root=>{
     const rel=path.relative(path.resolve(home,root),dir)
     return rel!=='..'&&!rel.startsWith('..'+path.sep)&&!path.isAbsolute(rel)
@@ -108,16 +109,14 @@ function known(dir){
 }
 async function agentRoots(){
   if(!active.size||!scannedAt||Date.now()-scannedAt>60000)await projects()
-  return [...active.values()].map(item=>item.dir)
+  return [...active.values()].filter(item=>!item.transient).map(item=>item.dir)
 }
 function containsDir(root,cwd){
   if(!cwd)return false
   const rel=path.relative(root,cwd)
   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
 }
-// Work in a different repository needs two consecutive observations in
-// the same explicitly saved project. Discovery roots alone do not opt in.
-// Never use an arbitrary command directory as a new project or a Git cwd.
+// Manual-only hosts require two observations in an explicitly saved project.
 async function savedProjectForWork(dir,used){
   if(!used[0]||!used[1]||containsDir(dir,used[0])||containsDir(dir,used[1]))return
   const {local}=require('./agent-sources')
@@ -179,7 +178,50 @@ async function registeredWorktree(dir,common,used){
     return
   }
 }
+// Only the local, uniquely matched Codex thread supplies executionFolders.
+// Find its nearest checkout without adding directories to projects.json.
+async function codexCheckout(cwd){
+  const {local}=require('./agent-sources')
+  if(!local(cwd))return
+  let dir=await fsp.realpath(cwd)
+  if(!local(dir)||dir.split(path.sep).includes('.git')||!(await fsp.stat(dir)).isDirectory())return
+  for(let depth=0;depth<=24&&dir!==home&&dir!==path.dirname(dir);depth++,dir=path.dirname(dir)){
+    const dot=path.join(dir,'.git')
+    const entry=await fsp.lstat(dot).catch(e=>{if(e.code!=='ENOENT')throw e})
+    if(!entry)continue
+    // Stop at the first marker, including a broken or redirected one.
+    if(!entry.isDirectory()&&!entry.isFile())return
+    // WAL writes also arrive for unrelated chats. Reuse a recent ordinary
+    // checkout validation, never a branch name or a worktree backlink.
+    const prior=active.get(digest(dir))
+    const stamp=entry.isDirectory()?[entry.dev,entry.ino,entry.ctimeMs].join(':'):''
+    if(stamp&&prior?.validated===stamp&&Date.now()-prior.checkedAt<5000)
+      return {project:projectInfo(prior.project.id),linked:false}
+    const output=await git(dir,['rev-parse','--path-format=absolute','--show-toplevel',
+      '--absolute-git-dir','--git-common-dir'],{timeout:1800,maxBuffer:16384})
+    const paths=output.trimEnd().split(/\r?\n/)
+    if(paths.length!==3||!paths.every(local))return
+    const [top,worktree,common]=paths.map(p=>path.normalize(p))
+    if(top!==dir||path.basename(common)!=='.git')return
+    const root=path.dirname(common),linked=worktree!==common
+    if(linked){
+      if(!entry.isFile()||path.dirname(worktree)!==path.join(common,'worktrees'))return
+      const back=await fsp.readFile(path.join(worktree,'gitdir'),'utf8')
+      if(await fsp.realpath(path.resolve(worktree,back.trimEnd()))!==dot)return
+    }else if(!entry.isDirectory()||common!==dot)return
+    const transient=!known(dir)
+    const id=remember(dir,root)
+    Object.assign(active.get(id),{agent:true,transient,validated:stamp,checkedAt:Date.now()})
+    return {project:projectInfo(id),linked,workspace:linked?path.basename(root):undefined}
+  }
+}
 async function agentProject({repo,cwd,executionFolders}){
+  if(!repo&&!config.manualOnly&&typeof executionFolders==='function'){
+    const [latest]=executionFolders()
+    const target=await codexCheckout(latest).catch(()=>null)
+    if(target)return {...target,useHead:true}
+    return await codexCheckout(cwd).catch(()=>null)
+  }
   let dir
   if(repo){
     if(!active.has(repo))await projects()

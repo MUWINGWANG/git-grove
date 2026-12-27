@@ -483,6 +483,71 @@ test('a Codex fork ignores inherited command directories until work actually sta
   await expect(dir,'feature/streak')
 })
 
+test('automatic discovery follows one Codex command across unsaved repos and back to live HEAD',async t=>{
+  const {home,folder,dir,f,second,lookup,host}=setup(t)
+  configure({manualOnly:false})
+  t.after(()=>configure({manualOnly:true}))
+  const idx=executionIndex(home)
+  t.after(idx.close)
+  const other=demo('en')
+  t.after(other.clean)
+  const repo=fs.realpathSync(other.dir)
+  other.git('switch','-q','-c','atlas')
+  const sub=path.join(repo,'tools','study')
+  fs.mkdirSync(sub,{recursive:true})
+  const saved=path.join(folder,'projects.json')
+  fs.writeFileSync(saved,'[]')
+  const events=[]
+  const tracker=createFollower({folder,project:agentProject,lookup,emit:c=>events.push(c)})
+  t.after(()=>tracker.close())
+  const verify=async (root,branch)=>{
+    for(let i=0;i<80&&events.at(-1)?.project?.id!==digest(root);i++)await new Promise(r=>setTimeout(r,25))
+    const value=events.at(-1)
+    assert.equal(value.project?.id,digest(root))
+    assert.equal(value.branch,'')
+    assert.equal(value.bound,false)
+    const history=await act({op:'history',repo:value.project.id,left:value.branch,focused:true,quick:true})
+    assert.equal(history.left.ref,'refs/heads/'+branch)
+  }
+  idx.put('thread-a',sub)
+  idx.put('thread-c',dir)
+  await tracker.focus(host)
+  await verify(repo,'atlas')
+  other.git('switch','-q','-c','atlas-next')
+  await verify(repo,'atlas-next')
+  idx.put('thread-a',second)
+  await verify(second,'main')
+  assert.equal(events.at(-1).workspace,path.basename(dir))
+  f.git('switch','-q','-c','new-local')
+  idx.put('thread-a',dir)
+  await verify(dir,'new-local')
+  assert.equal(fs.readFileSync(saved,'utf8'),'[]')
+})
+
+test('automatic Codex selection checks the nearest real checkout and ignores invalid directories',async t=>{
+  const {home,folder,dir,second,f}=setup(t)
+  configure({manualOnly:false})
+  t.after(()=>configure({manualOnly:true}))
+  const nested=path.join(dir,'inner')
+  fs.mkdirSync(nested)
+  const select=async latest=>agentProject({cwd:dir,executionFolders:()=>[latest]})
+  const gitfile=path.join(nested,'.git')
+  for(const bad of ['gitdir: /does-not-exist',fs.readFileSync(path.join(second,'.git'),'utf8')]){
+    fs.writeFileSync(gitfile,bad)
+    assert.equal((await select(nested)).project.id,digest(dir))
+  }
+  fs.unlinkSync(gitfile)
+  fs.symlinkSync(path.join(dir,'.git'),gitfile)
+  assert.equal((await select(nested)).project.id,digest(dir))
+  fs.unlinkSync(gitfile)
+  f.git('init','-q','--template=',nested)
+  assert.equal((await select(nested)).project.id,digest(nested))
+  for(const bad of [home,folder,'',null,'//network/other','../relative',path.join(home,'missing')]){
+    assert.equal((await select(bad)).project.id,digest(dir))
+  }
+  assert.equal(await agentProject({cwd:nested}),null)
+})
+
 test('unnamed Codex chats match the visible title including both display truncations, never a shared prefix',async t=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'grove-title-'))
   t.after(()=>fs.rmSync(home,{recursive:true,force:true}))

@@ -48,7 +48,7 @@ Blue marks the selected branch. The orange cloud shows `origin/main` at the comm
 
 | Where you work | What the sidebar can follow |
 | --- | --- |
-| Codex desktop | The active chat’s branch, its worktree or a saved project where the chat is now working |
+| Codex desktop | On Mac, follow the checkout and current branch of the active chat’s latest command without adding a project. Windows and Linux use saved projects. |
 | Cursor | The selected composer when available, otherwise the active local workspace |
 | Claude Code | A matching named session in a supported terminal, or the folder reported by a prompt hook |
 | VS Code, Windsurf, Trae, Antigravity, Zed | The matching workspace. A [VSIX extension](https://github.com/MUWINGWANG/git-grove/releases/latest/download/Git-Grove-Editor.vsix) is available for compatible editors. |
